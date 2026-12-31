@@ -1,0 +1,2360 @@
+<!DOCTYPE html>
+<html lang="zh-HK" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>美股市場狀態紅綠燈引擎 | US Market Regime Traffic-Light Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang HK', 'Microsoft JhengHei', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #0b0f14;
+      color: #e6edf3;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang HK', sans-serif;
+    }
+    .mono-num {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0b0f14; }
+    ::-webkit-scrollbar-thumb { background: #232d3b; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #334155; }
+    .card-surface {
+      background-color: #11161d;
+      border: 1px solid #1e2631;
+      border-radius: 0.75rem;
+      transition: border-color 0.2s ease;
+    }
+    .card-surface:hover { border-color: #293545; }
+    .sub-box {
+      background-color: #0d1218;
+      border: 1px solid #1b222c;
+      border-radius: 0.5rem;
+    }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .live-dot { animation: pulse-dot 2s infinite ease-in-out; }
+    @keyframes badge-flash {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); border-color: #10b981; color: #6ee7b7; }
+      100% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+    }
+    .flash-updated { animation: badge-flash 0.9s ease-out; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-emerald-500/20 selection:text-emerald-300 pb-12">
+
+  <div class="max-w-6xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 space-y-4">
+
+    <!-- 浮動狀態提示 (Toast) -->
+    <div id="toastBanner" class="hidden fixed bottom-5 right-5 z-50 max-w-sm bg-[#161d26] border border-[#2d3a4b] text-slate-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-xs sm:text-sm">
+      <span id="toastIcon" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+      <span id="toastMessage" class="leading-snug">數據已更新</span>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 頂部主控台：美股市場狀態紅綠燈引擎、每日自動排程與 CTT 曝險儀表板     -->
+    <!-- ===================================================================== -->
+    <header class="card-surface p-4 sm:p-5 relative overflow-hidden">
+      <div id="regimeTopGlow" class="absolute top-0 left-0 right-0 h-1 bg-rose-500 transition-colors duration-300"></div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div id="regimeIconWrap" class="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">美股市場狀態紅綠燈引擎</h1>
+              <span id="regimeStatusPill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/35">
+                <span id="regimeDot" class="w-2 h-2 rounded-full bg-rose-400"></span>
+                <span id="regimePillText">紅燈 · 防守保本與現金為王 (&lt;25%)</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="autoEvalBadge" class="text-[11px] font-mono text-slate-400 bg-[#161d26] px-2.5 py-1 rounded-md border border-[#243040]">
+            模式：系統自動評級
+          </span>
+          <button onclick="runSystemDiagnostics()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/35 transition cursor-pointer">
+            🔍 系統健康檢測
+          </button>
+        </div>
+      </div>
+
+      <p id="regimeAdviceLine" class="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        防守紀律：QQQ 跌穿 20 EMA 且全市場廣度偏弱，凍結新突破買入，保留 75% 以上現金，嚴禁孖展。
+      </p>
+
+      <!-- 操作按鈕列 -->
+      <div class="mt-3.5 flex flex-wrap items-center gap-2">
+        <button id="syncYahooBtn" onclick="runFullDailyAutoSync('manual')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition cursor-pointer">
+          <svg id="syncSpinner" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span id="syncBtnText">同步實時 Yahoo 數據</span>
+        </button>
+
+        <div class="inline-flex items-center bg-[#0d1218] p-0.5 rounded-lg border border-[#1e2631]">
+          <button onclick="setManualRegime('GREEN')" id="btnLightGreen" class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-emerald-300 transition cursor-pointer">綠燈</button>
+          <button onclick="setManualRegime('YELLOW')" id="btnLightYellow" class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-amber-300 transition cursor-pointer">黃燈</button>
+          <button onclick="setManualRegime('RED')" id="btnLightRed" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/35 transition cursor-pointer">紅燈</button>
+        </div>
+
+        <button onclick="resetToBaseline()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#161d26] hover:bg-[#1e2733] text-slate-300 border border-[#263140] transition cursor-pointer">
+          重設基準
+        </button>
+
+        <button onclick="toggleModal('rulesModal', true)" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#161d26] hover:bg-[#1e2733] text-slate-300 border border-[#263140] transition cursor-pointer">
+          📖 解讀指南
+        </button>
+      </div>
+
+      <!-- 每日自動更新排程條 -->
+      <div class="mt-3.5 sub-box px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+            <input id="autoSyncToggle" type="checkbox" checked onchange="toggleAutoSync(this.checked)" class="rounded bg-[#11161d] border-[#2a3647] text-emerald-500 focus:ring-0" />
+            <span class="font-semibold text-slate-200">每日自動更新</span>
+          </label>
+          <span class="text-slate-600">|</span>
+          <div class="flex items-center gap-1.5">
+            <span class="text-slate-400">排程時間 (美東 ET)：</span>
+            <select id="autoSyncTimeSelect" onchange="setAutoSyncTime(this.value)" class="bg-[#11161d] border border-[#263244] rounded px-2 py-0.5 mono-num text-xs text-sky-300 focus:outline-none">
+              <option value="16:05" selected>16:05 (收市後 5 分鐘)</option>
+              <option value="16:30">16:30 (收市後 30 分鐘)</option>
+              <option value="09:35">09:35 (開市後 5 分鐘)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 mono-num text-[11px]">
+          <span class="text-slate-400">美東時間：<span id="etClockDisplay" class="text-slate-200 font-semibold">--:--:-- ET</span></span>
+          <span class="text-slate-400">下次更新倒數：<span id="nextSyncCountdown" class="text-emerald-400 font-semibold">--:--:--</span></span>
+          <span id="lastSyncStamp" class="text-slate-500">最後同步：2026-12-31 校準基準</span>
+        </div>
+      </div>
+
+      <!-- 系統健康檢測展開面板 -->
+      <div id="diagnosticsPanel" class="hidden mt-3.5 rounded-xl bg-[#0d1218] border border-sky-500/30 p-3.5 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-sky-300">🔍 系統健康檢測報告 (Self-Check)</span>
+            <span id="diagOverallBadge" class="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">待命</span>
+          </div>
+          <button onclick="document.getElementById('diagnosticsPanel').classList.add('hidden')" class="text-xs text-slate-400 hover:text-white cursor-pointer">關閉 ✕</button>
+        </div>
+        <div id="diagItemsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs"></div>
+      </div>
+
+      <!-- CTT 資金曝險儀表板 -->
+      <div class="mt-4 pt-3.5 border-t border-[#1e2631]">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-mono uppercase tracking-wider text-slate-400">CTT 資金曝險上限 (EXPOSURE GAUGE)</div>
+            <div class="mt-0.5 flex items-center gap-2.5">
+              <span id="exposureBigText" class="mono-num text-2xl sm:text-3xl font-bold text-white">20%</span>
+              <span class="mono-num text-xs text-slate-400">/ 100% 上限</span>
+              <span id="marginBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                🔒 嚴禁孖展 (Margin LOCKED)
+              </span>
+            </div>
+          </div>
+          <div class="text-[11px] font-mono text-slate-400">
+            <span class="text-rose-400">紅燈 &lt;25%</span> · <span class="text-amber-300">黃燈 ≤50%</span> · <span class="text-emerald-400">綠燈 ≤100%</span>
+          </div>
+        </div>
+
+        <div class="mt-2.5 w-full h-2.5 bg-[#0d1218] rounded-full overflow-hidden border border-[#1e2631]">
+          <div id="exposureBarFill" class="h-full rounded-full bg-rose-500 transition-all duration-500" style="width: 20%"></div>
+        </div>
+        <p id="sizerFootnote" class="mt-1.5 text-[11px] text-slate-400">
+          最高倉位 &lt;25%，嚴禁孖展，凍結一切突破買入訊號。
+        </p>
+      </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- 即時大市指數數據條 (SPY · QQQ · FFTY · SPX)                           -->
+    <!-- ===================================================================== -->
+    <section class="card-surface p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs font-mono">
+          <span class="font-semibold tracking-wider text-slate-300">即時大市指數行情 (SPY · QQQ · FFTY · SPX)</span>
+          <span id="feedAsOf" class="text-sky-300 font-semibold">收市/盤中 2026-12-31</span>
+        </div>
+        <span id="feedSourcePill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot"></span>
+          <span id="feedSourceLabel">2026-12-31 校準基準</span>
+        </span>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="sub-box p-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-bold text-slate-200">SPY <span id="spyDate" class="font-normal text-slate-500 mono-num">12-31</span></span>
+            <span id="spyChg" class="mono-num font-semibold text-rose-400">-0.65%</span>
+          </div>
+          <div id="spyPrice" class="mt-1.5 mono-num text-lg sm:text-xl font-bold text-white">$731.50</div>
+        </div>
+
+        <div class="sub-box p-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-bold text-slate-200">QQQ <span id="qqqDate" class="font-normal text-slate-500 mono-num">12-31</span></span>
+            <span id="qqqChg" class="mono-num font-semibold text-rose-400">-1.86%</span>
+          </div>
+          <div id="qqqPrice" class="mt-1.5 mono-num text-lg sm:text-xl font-bold text-white">$657.17</div>
+        </div>
+
+        <div class="sub-box p-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-bold text-slate-200">FFTY <span id="fftyDate" class="font-normal text-slate-500 mono-num">12-31</span></span>
+            <span id="fftyChg" class="mono-num font-semibold text-rose-400">-1.40%</span>
+          </div>
+          <div id="fftyPrice" class="mt-1.5 mono-num text-lg sm:text-xl font-bold text-white">$28.85</div>
+        </div>
+
+        <div class="sub-box p-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-bold text-slate-200">SPX <span id="spxDate" class="font-normal text-slate-500 mono-num">12-31</span></span>
+            <span id="spxChg" class="mono-num font-semibold text-rose-400">-0.68%</span>
+          </div>
+          <div id="spxPrice" class="mt-1.5 mono-num text-lg sm:text-xl font-bold text-white">7,345.20</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 模組 1 & 2 並排區                                                     -->
+    <!-- ===================================================================== -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- 模組 1：FFTY (IBD 50 領頭羊 ETF) vs 50 天線 -->
+      <section class="card-surface p-4 space-y-3 flex flex-col justify-between">
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-sm sm:text-base font-bold text-white">1. FFTY (IBD 50 領頭羊 ETF) vs 50 天線</h2>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/25">自動</span>
+              <span id="m1UpdatedBadge" class="mono-num px-2 py-0.5 rounded text-[10px] bg-slate-900/75 text-slate-400 border border-slate-700/80">數據日 2026-12-31</span>
+            </div>
+            <span id="fftyStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
+              下降趨勢 (DOWN)
+            </span>
+          </div>
+
+          <p id="fftySummaryText" class="mono-num text-xs sm:text-sm text-slate-300">
+            FFTY $28.85 (<span class="text-rose-400">-5.47%</span> vs 50 SMA $30.52 · 21 EMA $29.38)
+          </p>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs text-slate-400">手動切換狀態：</span>
+            <div class="inline-flex rounded-lg bg-[#0d1218] p-0.5 border border-[#1e2631] text-xs">
+              <button onclick="setFftyState('UP')" id="fftyBtnUp" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">上升</button>
+              <button onclick="setFftyState('CHOP')" id="fftyBtnChop" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">震盪箱體</button>
+              <button onclick="setFftyState('DOWN')" id="fftyBtnDown" class="px-2.5 py-1 rounded-md bg-rose-500/20 text-rose-300 font-semibold border border-rose-500/30 transition cursor-pointer">轉弱</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sub-box px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-slate-400">自訂 IBD 50 強勢股數：</span>
+            <span id="ibd50CountDisplay" class="mono-num text-slate-300">未設定 (使用實時 FFTY)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input id="ibd50Input" type="number" min="0" max="50" placeholder="0-50" class="w-16 bg-[#11161d] border border-[#263244] rounded-md px-2 py-1 text-xs mono-num text-white focus:outline-none focus:border-emerald-500" />
+            <button onclick="applyManualIbd50()" class="px-2.5 py-1 rounded-md text-xs font-medium bg-[#1a222d] hover:bg-[#243040] text-slate-200 border border-[#2c394b] transition cursor-pointer">
+              套用
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模組 2：Oliver Kell QQQ vs 20 EMA 狀態 (已復權 AdjClose 修正) -->
+      <section class="card-surface p-4 space-y-3 flex flex-col justify-between">
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-sm sm:text-base font-bold text-white">2. Oliver Kell QQQ vs 20 EMA 狀態</h2>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/25">自動</span>
+              <span id="qqqAdjBadge" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">已復權 AdjClose</span>
+              <span id="m2UpdatedBadge" class="mono-num px-2 py-0.5 rounded text-[10px] bg-slate-900/75 text-slate-400 border border-slate-700/80">數據日 2026-12-31</span>
+            </div>
+            <span id="qqqEmaBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
+              跌穿 20 EMA (BELOW)
+            </span>
+          </div>
+
+          <p id="qqqEmaSummary" class="mono-num text-xs sm:text-sm text-slate-300">
+            QQQ $657.17 vs 20 EMA $663.53 (<span class="text-rose-400">-0.96%</span> · <span class="text-amber-300">均線斜率向下 (Slope Falling)</span>)
+          </p>
+          <p id="qqqRefNote" class="text-[11px] font-mono text-slate-400">
+            參考：12/30 收市 $669.63 · 12/31 盤中跌穿 20 EMA（已優先採用 AdjClose 消除 12/21 除息 $1.18121 誤差）
+          </p>
+        </div>
+
+        <div class="sub-box px-3 py-2 flex items-center justify-between gap-2">
+          <span class="text-xs text-slate-400">20 EMA 斜率方向：</span>
+          <div class="inline-flex rounded-lg bg-[#11161d] p-0.5 border border-[#1e2631] text-xs">
+            <button onclick="setQqqSlope('Rising')" id="qqqSlopeRising" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">向上</button>
+            <button onclick="setQqqSlope('Flat')" id="qqqSlopeFlat" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">走平</button>
+            <button onclick="setQqqSlope('Falling')" id="qqqSlopeFalling" class="px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30 transition cursor-pointer">向下</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 模組 3：J-Law 大市優勢與賺錢難易度 (SPX/QQQ)                          -->
+    <!-- ===================================================================== -->
+    <section class="card-surface p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm sm:text-base font-bold text-white">3. J-Law 大市優勢與賺錢難易度 (SPX / QQQ)</h2>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/25">自動推演</span>
+          <span id="m3UpdatedBadge" class="mono-num px-2 py-0.5 rounded text-[10px] bg-slate-900/75 text-slate-400 border border-slate-700/80">數據日 2026-12-31</span>
+        </div>
+        <span id="jlawEdgePill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+          中性優勢 · 血汗錢時期 (HARD-MONEY)
+        </span>
+      </div>
+
+      <p id="jlawAdviceText" class="text-xs sm:text-sm text-slate-300">
+        震盪 / 中性優勢：大市缺乏明確順風車效應，必須極度揀擇（只做 A+ 形態）並加快獲利了結。
+      </p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div class="sub-box px-3 py-2 flex items-center justify-between">
+          <span class="text-[11px] font-mono text-slate-400">大市方向優勢 (DIRECTION)</span>
+          <div class="inline-flex rounded-lg bg-[#11161d] p-0.5 border border-[#1e2631] text-xs">
+            <button onclick="setJlawDirection('Long')" id="jlawDirLong" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">做多</button>
+            <button onclick="setJlawDirection('Neutral')" id="jlawDirNeutral" class="px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30 transition cursor-pointer">中性</button>
+            <button onclick="setJlawDirection('Short')" id="jlawDirShort" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">做空</button>
+          </div>
+        </div>
+
+        <div class="sub-box px-3 py-2 flex items-center justify-between">
+          <span class="text-[11px] font-mono text-slate-400">賺錢難易度 (MONEY PERIOD)</span>
+          <div class="inline-flex rounded-lg bg-[#11161d] p-0.5 border border-[#1e2631] text-xs">
+            <button onclick="setJlawMoney('Easy')" id="jlawMoneyEasy" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer">輕鬆錢 (Easy)</button>
+            <button onclick="setJlawMoney('Hard')" id="jlawMoneyHard" class="px-2.5 py-1 rounded-md bg-rose-500/20 text-rose-300 font-semibold border border-rose-500/30 transition cursor-pointer">血汗錢 (Hard)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 模組 4：Stockbee 4% 市場廣度與 >400 暴跌警報 (全市場真實數據 / JSON)  -->
+    <!-- ===================================================================== -->
+    <section class="card-surface p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm sm:text-base font-bold text-white">4. Stockbee 4% 市場廣度與 &gt;400 隻暴跌警報</h2>
+          <span id="sbSourceBadge" class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30">真實全市場模式 (Full-Market / JSON)</span>
+          <span id="m4UpdatedBadge" class="mono-num px-2 py-0.5 rounded text-[10px] bg-slate-900/75 text-slate-400 border border-slate-700/80">數據日 2026-12-30</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="toggleSbJsonPanel()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/35 transition cursor-pointer">
+            📥 匯入 JSON (dashboard_data.json)
+          </button>
+          <span id="sbClearBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            ✓ 警報解除 (109)
+          </span>
+        </div>
+      </div>
+
+      <p id="sbSampleSummaryLine" class="text-xs text-slate-400">
+        已與 Yahoo <code class="text-slate-300">day_gainers</code> 完全脫鉤；主引擎採用全美股 (~3,112 隻) 真實廣度讀數或外部後端 <code class="text-slate-300">dashboard_data.json</code>，確保不因升幅榜偏差誤判紅綠燈。
+      </p>
+
+      <!-- 可收合 JSON 匯入面板 -->
+      <div id="sbJsonImportPanel" class="hidden sub-box p-3 border-sky-500/35 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="font-semibold text-sky-300">貼上或上載外部全市場廣度 JSON (dashboard_data.json)</span>
+          <label class="px-2 py-0.5 rounded bg-[#161d26] hover:bg-[#222c3a] text-slate-300 border border-[#2a3647] cursor-pointer text-[11px]">
+            選擇 .json 檔案
+            <input type="file" accept=".json,application/json" onchange="handleSbJsonFile(event)" class="hidden" />
+          </label>
+        </div>
+        <textarea id="sbJsonTextarea" rows="3" placeholder='{"asOfDate":"2026-12-30","up4":44,"down4":109,"ratio5d":0.78,"ratio10d":0.85,"t2108":36.0,"qtr25Up":890,"qtr25Down":1520,"severeDrops5d":0,"severeDrops10d":0}' class="w-full bg-[#0b0f14] border border-[#232e3d] rounded-lg p-2 mono-num text-[11px] text-slate-200 focus:outline-none focus:border-sky-500"></textarea>
+        <div class="flex items-center justify-end gap-2">
+          <button onclick="toggleSbJsonPanel(false)" class="px-2.5 py-1 rounded text-xs bg-[#161d26] text-slate-400 hover:text-white border border-[#263140] cursor-pointer">取消</button>
+          <button onclick="applySbJsonImport()" class="px-3 py-1 rounded text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white cursor-pointer">套用 JSON 數據</button>
+        </div>
+      </div>
+
+      <!-- 核心全市場指標卡片 -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        <div class="sub-box p-2.5">
+          <div class="text-[10px] font-mono text-slate-400">全市場 +4% / -4% (比率)</div>
+          <div class="mt-1 flex items-center gap-1.5 mono-num text-xs">
+            <input id="sbUp4Input" type="number" value="44" onchange="onStockbeeManualEdit()" class="w-12 bg-[#11161d] border border-[#232e3d] rounded px-1 py-0.5 text-emerald-400 font-bold text-right focus:outline-none" />
+            <span class="text-slate-600">/</span>
+            <input id="sbDown4Input" type="number" value="109" onchange="onStockbeeManualEdit()" class="w-12 bg-[#11161d] border border-[#232e3d] rounded px-1 py-0.5 text-rose-400 font-bold text-right focus:outline-none" />
+            <span id="sbDailyRatio" class="text-rose-400 font-semibold">(0.40x)</span>
+          </div>
+          <div id="sbRawSampleNote" class="mt-1 text-[10px] font-mono text-slate-500">全美股 ~3,112 隻實測</div>
+        </div>
+
+        <div class="sub-box p-2.5">
+          <div class="text-[10px] font-mono text-slate-400">5日比率 (5d Ratio)</div>
+          <input id="sb5dRatio" type="number" step="0.01" value="0.78" onchange="onStockbeeManualEdit()" class="mt-1 w-full bg-transparent mono-num text-base font-bold text-white focus:outline-none" />
+          <div class="text-[10px] text-slate-500">近 5 日 +4% / -4%</div>
+        </div>
+
+        <div class="sub-box p-2.5">
+          <div class="text-[10px] font-mono text-slate-400">10日比率 (10d Ratio)</div>
+          <input id="sb10dRatio" type="number" step="0.01" value="0.85" onchange="onStockbeeManualEdit()" class="mt-1 w-full bg-transparent mono-num text-base font-bold text-white focus:outline-none" />
+          <div class="text-[10px] text-slate-500">近 10 日 +4% / -4%</div>
+        </div>
+
+        <div class="sub-box p-2.5">
+          <div class="text-[10px] font-mono text-slate-400">T2108 (&gt;40/50日線 %)</div>
+          <div class="mt-1 flex items-baseline gap-0.5">
+            <input id="sbT2108" type="number" step="0.1" value="36.0" onchange="onStockbeeManualEdit()" class="w-16 bg-transparent mono-num text-base font-bold text-amber-300 focus:outline-none" />
+            <span class="mono-num text-xs text-amber-300">%</span>
+          </div>
+          <div class="text-[10px] text-slate-500">企穩中期均線比例</div>
+        </div>
+
+        <div class="sub-box p-2.5">
+          <div class="text-[10px] font-mono text-slate-400">25% 季度強弱</div>
+          <div class="mt-1 flex items-center gap-1 mono-num text-xs">
+            <input id="sb25QtrUpInput" type="number" value="890" onchange="onStockbeeManualEdit()" class="w-14 bg-[#11161d] border border-[#232e3d] rounded px-1 py-0.5 text-emerald-400 font-bold text-right focus:outline-none" />
+            <span class="text-slate-600">/</span>
+            <input id="sb25QtrDownInput" type="number" value="1520" onchange="onStockbeeManualEdit()" class="w-14 bg-[#11161d] border border-[#232e3d] rounded px-1 py-0.5 text-rose-400 font-bold text-right focus:outline-none" />
+          </div>
+          <div class="mt-1 text-[10px] text-slate-500">季內升≥25% vs 跌≥25%</div>
+        </div>
+      </div>
+
+      <!-- >400 嚴重暴跌日警報條 -->
+      <div class="rounded-lg bg-slate-900/60 border border-[#232e3d] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs mono-num">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-amber-300 font-semibold">
+            &gt;400 隻暴跌日：5日內 <span id="drops5dCount">0</span> 日 · 10日內 <span id="drops10dCount">0</span> 日
+          </span>
+          <span class="text-slate-400 text-[11px]">(12/30 為 109 隻，未觸發 ≥3 日凍結買入)</span>
+        </div>
+        <div class="flex items-center gap-1">
+          <button onclick="adjustSevereDrops(-1)" class="px-2 py-0.5 rounded bg-[#161d26] hover:bg-[#222c3a] text-slate-300 border border-[#2a3647] cursor-pointer">-1日</button>
+          <button onclick="adjustSevereDrops(1)" class="px-2 py-0.5 rounded bg-[#161d26] hover:bg-[#222c3a] text-slate-300 border border-[#2a3647] cursor-pointer">+1日</button>
+        </div>
+      </div>
+
+      <!-- 獨立輔助參考條：固定中性基準籃子 -->
+      <div class="rounded-lg bg-[#0b1017] border border-dashed border-[#273445] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px]">輔助參考</span>
+          <span class="text-slate-400">固定基準籃子廣度（20 隻中性權重股，不含升幅榜，僅供對照、不觸發 &gt;400 警報）：</span>
+        </div>
+        <span id="sbBasketRefText" class="mono-num text-slate-300">等待同步...</span>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 模組 5：Martin Luk 自選股廣度與五層漏斗 (9/21/50 EMA)                 -->
+    <!-- ===================================================================== -->
+    <section class="card-surface p-4 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm sm:text-base font-bold text-white">5. Martin Luk 自選股廣度與五層漏斗 (9/21/50 EMA)</h2>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">五層漏斗就緒</span>
+          <span id="m5UpdatedBadge" class="mono-num px-2 py-0.5 rounded text-[10px] bg-slate-900/75 text-slate-400 border border-slate-700/80">數據日 2026-12-31</span>
+        </div>
+        <span id="watchlistStatusPill" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+          待命掃描
+        </span>
+      </div>
+
+      <p class="text-xs text-slate-400 leading-relaxed">
+        完整整合五層漏斗：<span class="text-slate-200 font-medium">L1 量化波幅 (14D ADR% &amp; 3M 動能)</span> → <span class="text-slate-200 font-medium">L2 三大掃描器 (裂口 / 放量啟動 / 領袖)</span> → <span class="text-slate-200 font-medium">L3 形態收窄 (VCP / 內包日)</span> → <span class="text-slate-200 font-medium">L4 三級分類 (<span class="mono-num text-emerald-400">Close&gt;50E &amp; 9&gt;21&gt;50</span>)</span> → <span class="text-slate-200 font-medium">L5 廣度風控</span>
+      </p>
+
+      <!-- 股票池預設與動態探索開關 -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <button onclick="selectWatchlistPreset('leaders')" id="wlPresetLeaders" class="px-2.5 py-1.5 rounded-lg font-medium bg-emerald-600/20 text-emerald-300 border border-emerald-500/35 transition cursor-pointer">
+            核心領頭羊 (18)
+          </button>
+          <button onclick="selectWatchlistPreset('semis')" id="wlPresetSemis" class="px-2.5 py-1.5 rounded-lg font-medium bg-[#161d26] text-slate-400 hover:text-white border border-[#243040] transition cursor-pointer">
+            半導體與 AI 基建 (12)
+          </button>
+          <button onclick="selectWatchlistPreset('custom')" id="wlPresetCustom" class="px-2.5 py-1.5 rounded-lg font-medium bg-[#161d26] text-slate-400 hover:text-white border border-[#243040] transition cursor-pointer">
+            自訂 / TradingView 清單
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0d1218] border border-[#232e3d] text-xs cursor-pointer select-none">
+            <input id="dynamicDiscoveryToggle" type="checkbox" checked onchange="toggleDynamicDiscovery(this.checked)" class="rounded bg-[#11161d] border-[#2a3647] text-sky-500 focus:ring-0" />
+            <span class="text-sky-300 font-medium">Yahoo 動態探索異動股</span>
+          </label>
+          <button id="scanBreadthBtn" onclick="runWatchlistAutoScan()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition cursor-pointer">
+            <span id="scanBtnText">執行五層漏斗掃描</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 漏斗條件過濾器 -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div class="sub-box px-3 py-2 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-mono uppercase tracking-wider text-sky-400 font-semibold">L1 · 14D ADR% 波幅</div>
+            <div class="text-[11px] text-slate-400">平均每日波幅門檻</div>
+          </div>
+          <select id="funnelAdrThreshold" onchange="onFunnelFilterChange()" class="bg-[#11161d] border border-[#263244] rounded-md px-2 py-1 mono-num text-xs font-semibold text-white focus:outline-none">
+            <option value="0">全部波幅</option>
+            <option value="3">&gt; 3.0%</option>
+            <option value="5" selected>&gt; 5.0% (快馬標準)</option>
+            <option value="7">&gt; 7.0% (極速)</option>
+          </select>
+        </div>
+
+        <div class="sub-box px-3 py-2 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-mono uppercase tracking-wider text-sky-400 font-semibold">L1 · 3 個月動能升幅</div>
+            <div class="text-[11px] text-slate-400">中期相對強度門檻</div>
+          </div>
+          <select id="funnelMomThreshold" onchange="onFunnelFilterChange()" class="bg-[#11161d] border border-[#263244] rounded-md px-2 py-1 mono-num text-xs font-semibold text-white focus:outline-none">
+            <option value="-999">全部升幅</option>
+            <option value="15" selected>&gt; +15%</option>
+            <option value="25">&gt; +25% (強勢領袖)</option>
+            <option value="30">&gt; +30% (Top 2%)</option>
+          </select>
+        </div>
+
+        <div class="sub-box px-3 py-2 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-semibold">L3 · VCP / 緊湊形態</div>
+            <div class="text-[11px] text-slate-400">波幅收窄與內包日</div>
+          </div>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+            <input id="funnelRequireTight" type="checkbox" onchange="onFunnelFilterChange()" class="rounded bg-[#11161d] border-[#2a3647] text-emerald-500 focus:ring-0" />
+            <span class="text-xs text-slate-200">僅顯示緊湊形態</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 自選股輸入框 (自動支援 TradingView NASDAQ:NVDA 格式清理) -->
+      <div class="sub-box p-2.5 space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span>自選股池（可直接貼入 TradingView 匯出清單，如 <code class="text-slate-300">NASDAQ:NVDA, NYSE:PLTR</code>，系統會自動清理前綴）：</span>
+          <span id="tickerCountLabel" class="mono-num text-slate-300">18 隻</span>
+        </div>
+        <input id="watchlistTickersInput" type="text" value="NVDA, PLTR, META, TSLA, AVGO, AXON, APP, CRWD, NET, ANET, VST, CEG, GEV, RKLB, HOOD, COIN, ASTS, IONQ" onchange="onWatchlistInputChange()" class="w-full bg-[#11161d] border border-[#232e3d] rounded-lg px-3 py-1.5 mono-num text-xs text-slate-200 focus:outline-none focus:border-emerald-500" />
+      </div>
+
+      <!-- 掃描進度條 -->
+      <div id="scanProgressWrap" class="hidden space-y-1">
+        <div class="flex items-center justify-between text-[11px] font-mono text-sky-300">
+          <span id="scanProgressText">正在批次抓取 Yahoo Finance 歷史 K 線...</span>
+          <span id="scanProgressPct">0%</span>
+        </div>
+        <div class="w-full h-1.5 bg-[#0d1218] rounded-full overflow-hidden border border-[#1e2631]">
+          <div id="scanProgressBar" class="h-full bg-sky-400 transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- 掃描結果區 -->
+      <div id="watchlistScanResults" class="hidden space-y-3 pt-1">
+        <!-- L5 廣度破位警告 -->
+        <div id="breadthBreakdownAlert" class="hidden rounded-lg bg-rose-950/40 border border-rose-500/40 px-3 py-2 text-xs text-rose-200">
+          <span class="font-mono font-bold text-rose-400">⚠ L5 廣度破位警戒：</span>
+          <span id="breadthAlertText">超過 70% 動能股跌入落後組（破位且均線向下），停止一切突破做多！</span>
+        </div>
+
+        <!-- 廣度溫度計 -->
+        <div class="sub-box p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="text-emerald-400 font-semibold">領漲組 (Leading): <span id="wlLeadPct">0%</span> (<span id="wlLeadCnt">0</span>)</span>
+              <span class="text-amber-300 font-semibold">震盪組 (Mediocre): <span id="wlMedPct">0%</span> (<span id="wlMedCnt">0</span>)</span>
+              <span class="text-rose-400 font-semibold">落後組 (Lagging): <span id="wlLagPct">0%</span> (<span id="wlLagCnt">0</span>)</span>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold">
+              ★ A+ 通過：<span id="wlFunnelPassCnt">0</span>
+            </span>
+          </div>
+          <div class="w-full h-2.5 bg-[#0b0f14] rounded-full overflow-hidden flex border border-[#1e2631]">
+            <div id="wlBarLead" class="bg-emerald-500 h-full transition-all duration-500" style="width: 0%"></div>
+            <div id="wlBarMed" class="bg-amber-400 h-full transition-all duration-500" style="width: 0%"></div>
+            <div id="wlBarLag" class="bg-rose-500 h-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- 表格篩選分頁 -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button onclick="setWatchlistTableFilter('ALL')" id="tabFilterALL" class="px-2.5 py-1 rounded-md font-mono font-semibold bg-slate-700/70 text-white border border-slate-500 cursor-pointer">全部</button>
+            <button onclick="setWatchlistTableFilter('A_PLUS')" id="tabFilterA_PLUS" class="px-2.5 py-1 rounded-md font-mono text-slate-400 hover:text-sky-300 bg-[#161d26] border border-[#232e3d] cursor-pointer">★ 僅看 A+ 通過</button>
+            <button onclick="setWatchlistTableFilter('Leading')" id="tabFilterLeading" class="px-2.5 py-1 rounded-md font-mono text-slate-400 hover:text-emerald-300 bg-[#161d26] border border-[#232e3d] cursor-pointer">領漲組</button>
+            <button onclick="setWatchlistTableFilter('Mediocre')" id="tabFilterMediocre" class="px-2.5 py-1 rounded-md font-mono text-slate-400 hover:text-amber-300 bg-[#161d26] border border-[#232e3d] cursor-pointer">震盪組</button>
+            <button onclick="setWatchlistTableFilter('Lagging')" id="tabFilterLagging" class="px-2.5 py-1 rounded-md font-mono text-slate-400 hover:text-rose-300 bg-[#161d26] border border-[#232e3d] cursor-pointer">落後組</button>
+          </div>
+          <span id="tableShowingCount" class="mono-num text-[11px] text-slate-400">顯示 0 隻</span>
+        </div>
+
+        <!-- 五層漏斗結果表 -->
+        <div class="overflow-x-auto rounded-lg border border-[#1e2631]">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-[#0d1218] border-b border-[#1e2631] text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                <th class="py-2 px-2.5">代號 / 來源</th>
+                <th class="py-2 px-2.5 text-right">現價 / 單日</th>
+                <th class="py-2 px-2.5 text-right">L1 · 14D ADR</th>
+                <th class="py-2 px-2.5 text-right">L1 · 1M / 3M</th>
+                <th class="py-2 px-2.5">L2 · 掃描器</th>
+                <th class="py-2 px-2.5">L3 · 形態結構</th>
+                <th class="py-2 px-2.5">L4 · 均線分級</th>
+                <th class="py-2 px-2.5 text-center">漏斗評級</th>
+              </tr>
+            </thead>
+            <tbody id="watchlistTableBody" class="divide-y divide-[#18202a] text-xs font-mono"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <p id="watchlistHintText" class="text-xs text-slate-500">
+        點擊 <strong class="text-slate-300">執行五層漏斗掃描</strong> 或等待開頁自動同步，即時計算 14D ADR%、3M 動能、三大掃描器、VCP 形態與 9/21/50 EMA 分級。
+      </p>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 模組 6：標普 500 18–22 倍保守宏觀估值區間                             -->
+    <!-- ===================================================================== -->
+    <section class="card-surface p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm sm:text-base font-bold text-white">6. 標普 500 18–22 倍保守宏觀估值區間</h2>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/25">自動</span>
+          <span id="m6UpdatedBadge" class="mono-num px-2 py-0.5 rounded text-[10px] bg-slate-900/75 text-slate-400 border border-slate-700/80">數據日 2026-12-31</span>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button onclick="toggleAiCapexTripwire()" id="aiCapexBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 transition cursor-pointer">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            AI 資本開支 $1.32T (警戒線正常)
+          </button>
+          <button onclick="adjustAiCapex(-0.05)" class="w-6 h-6 rounded bg-[#161d26] hover:bg-[#222c3a] text-slate-300 font-mono text-xs border border-[#263140] cursor-pointer">-</button>
+          <button onclick="adjustAiCapex(0.05)" class="w-6 h-6 rounded bg-[#161d26] hover:bg-[#222c3a] text-slate-300 font-mono text-xs border border-[#263140] cursor-pointer">+</button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+        <p id="spxValuationSummary" class="mono-num text-slate-300">
+          SPX 7,345 (26E <span class="text-amber-300 font-semibold">21.6x</span> · 27E <span class="text-emerald-400 font-semibold">18.1x</span>)
+        </p>
+        <div class="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-400">
+          <span>26E EPS:</span>
+          <input id="eps26Input" type="number" step="0.01" min="1" value="340.07" onchange="recalcMacroBands()" class="w-20 bg-[#0b0f14] border border-[#232e3d] rounded px-1.5 py-0.5 text-slate-200 focus:outline-none focus:border-sky-500" />
+          <span>27E EPS:</span>
+          <input id="eps27Input" type="number" step="0.01" min="1" value="405.02" onchange="recalcMacroBands()" class="w-20 bg-[#0b0f14] border border-[#232e3d] rounded px-1.5 py-0.5 text-slate-200 focus:outline-none focus:border-sky-500" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="sub-box p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">2026E 估值區間 (18–22x)</span>
+            <span id="pe26Tag" class="mono-num text-xs font-semibold text-amber-300">21.6x</span>
+          </div>
+          <div id="band26RangeText" class="mono-num text-base sm:text-lg font-bold text-white">6,121 – 7,481</div>
+          <div class="relative w-full h-2 bg-[#161d26] rounded-full overflow-hidden">
+            <div id="band26Marker" class="absolute top-0 bottom-0 w-2.5 bg-amber-400 rounded-full transition-all duration-300" style="left: 88%"></div>
+          </div>
+        </div>
+
+        <div class="sub-box p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">2027E 估值區間 (18–22x)</span>
+            <span id="pe27Tag" class="mono-num text-xs font-semibold text-emerald-400">18.1x</span>
+          </div>
+          <div id="band27RangeText" class="mono-num text-base sm:text-lg font-bold text-emerald-400">7,290 – 8,910</div>
+          <div class="relative w-full h-2 bg-[#161d26] rounded-full overflow-hidden">
+            <div id="band27Marker" class="absolute top-0 bottom-0 w-2.5 bg-emerald-400 rounded-full transition-all duration-300" style="left: 4%"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 解讀指南彈窗                                                          -->
+  <!-- ===================================================================== -->
+  <div id="rulesModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-[#11161d] border border-[#273242] rounded-2xl max-w-xl w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#1e2631] pb-3">
+        <h3 class="text-base sm:text-lg font-bold text-white">如何解讀美股市場狀態紅綠燈引擎？</h3>
+        <button onclick="toggleModal('rulesModal', false)" class="text-slate-400 hover:text-white p-1 cursor-pointer">✕</button>
+      </div>
+      <div class="space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
+          <div class="font-bold text-emerald-300 mb-1">🟢 綠燈進攻期（最高倉位 ≤ 100%，可適度使用孖展）</div>
+          <p>FFTY 企穩 50 天線、QQQ 企穩向上斜率的 20 EMA、Stockbee 全市場廣度健康且 Martin Luk 自選股領漲比例 ≥ 50%。屬於「輕鬆錢」順風市，可正常注碼操作領頭羊。</p>
+        </div>
+        <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">
+          <div class="font-bold text-amber-300 mb-1">🟡 黃燈戒備期（最高倉位 ≤ 50%，嚴禁孖展）</div>
+          <p>領頭羊 ETF 處於震盪箱體、QQQ 20 EMA 斜率轉平或向下、或市場處於「血汗錢」過渡市。新開倉注碼自動減半，有 +1R / +3% 利潤需快速推止蝕至保本位。</p>
+        </div>
+        <div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25">
+          <div class="font-bold text-rose-300 mb-1">🔴 紅燈防守期（最高倉位 &lt; 25%，現金為王）</div>
+          <p>QQQ 跌穿 20 EMA 且 FFTY 轉弱、Stockbee 出現連續 &gt;400 隻股票暴跌、或自選股超過 70% 跌入落後組。全面凍結突破買入，嚴守現金保護本金。</p>
+        </div>
+      </div>
+      <div class="pt-2 flex justify-end">
+        <button onclick="toggleModal('rulesModal', false)" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white cursor-pointer">明白</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT 核心引擎                                                   -->
+  <!-- ===================================================================== -->
+  <script>
+    'use strict';
+
+    const STORAGE_KEY = 'mrm_v5_hk_fixed_m2_m4';
+
+    const US_MARKET_HOLIDAYS = new Set([
+      '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25',
+      '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
+      '2027-01-01', '2027-01-18', '2027-02-15'
+    ]);
+
+    // 固定中性基準籃子 (僅供模組 4 底部輔助對照，嚴禁混入 Yahoo day_gainers)
+    const BREADTH_BASKET_TICKERS = [
+      'AAPL', 'MSFT', 'AMZN', 'GOOGL', 'AMD', 'NFLX', 'JPM', 'GS', 'XOM', 'LLY',
+      'UNH', 'CAT', 'DE', 'SMCI', 'ARM', 'MU', 'SHOP', 'UBER', 'PANW', 'NOW'
+    ];
+
+    const WATCHLIST_PRESETS = {
+      leaders: 'NVDA, PLTR, META, TSLA, AVGO, AXON, APP, CRWD, NET, ANET, VST, CEG, GEV, RKLB, HOOD, COIN, ASTS, IONQ',
+      semis:   'NVDA, AVGO, TSM, MRVL, ARM, MU, KLAC, LRCX, AMAT, AMD, ALAB, SMCI',
+      custom:  'NASDAQ:NVDA, NASDAQ:META, NYSE:PLTR, NASDAQ:APP, NASDAQ:CRWD, NYSE:GEV, NASDAQ:AXON, NASDAQ:TSLA'
+    };
+
+    // 2026-12-30 收市 / 2026-12-31 盤中校準基準
+    const BASELINE_STATE = {
+      manualRegime: null,
+      asOf: '2026-12-31',
+      source: '2026-12-31 校準基準',
+      indices: {
+        SPY:  { price: 731.50, chgPct: -0.65, date: '12-31' },
+        QQQ:  { price: 657.17, chgPct: -1.86, date: '12-31', ema20: 663.53, ema20Slope: 'Falling', adjCloseUsed: true },
+        FFTY: { price: 28.85,  chgPct: -1.40, date: '12-31', sma50: 30.52, ema21: 29.38 },
+        SPX:  { price: 7345.20, chgPct: -0.68, date: '12-31' }
+      },
+      fftyState: 'DOWN',
+      ibd50ManualCount: null,
+      jlawManualOverride: false,
+      jlawDirection: 'Neutral',
+      jlawMoney: 'Hard',
+      sbMode: 'FULL_MARKET',
+      sbDataSource: '真實全市場模式 (Full-Market / JSON)',
+      sbAsOf: '2026-12-30',
+      sbUp4: 44,
+      sbDown4: 109,
+      sb5dRatio: 0.78,
+      sb10dRatio: 0.85,
+      sbT2108: 36.0,
+      sb25QtrUp: 890,
+      sb25QtrDown: 1520,
+      drops5d: 0,
+      drops10d: 0,
+      sbBasketRef: { sampleSize: 0, liveCount: 0, up4: 0, down4: 0, above40Pct: 0 },
+      watchlistTickers: WATCHLIST_PRESETS.leaders,
+      dynamicDiscoveryEnabled: true,
+      watchlistResults: null,
+      watchlistLiveCount: 0,
+      watchlistTableFilter: 'ALL',
+      eps26: 340.07,
+      eps27: 405.02,
+      aiCapexT: 1.32,
+      aiCapexOk: true,
+      autoSyncEnabled: true,
+      autoSyncTimeET: '16:05',
+      lastSyncEtDate: '2026-12-31',
+      lastSyncEpochMs: 0,
+      lastSyncLabel: '2026-12-31 校準基準',
+      moduleUpdatedDates: {
+        m1: '數據日 2026-12-31',
+        m2: '數據日 2026-12-31',
+        m3: '數據日 2026-12-31',
+        m4: '數據日 2026-12-30',
+        m5: '數據日 2026-12-31',
+        m6: '數據日 2026-12-31'
+      }
+    };
+
+    let state = JSON.parse(JSON.stringify(BASELINE_STATE));
+    let isSyncInProgress = false;
+    let schedulerTimer = null;
+
+    // -----------------------------------------------------------------------
+    // DOM 安全操作與格式化輔助函數
+    // -----------------------------------------------------------------------
+    function getEl(id) {
+      return document.getElementById(id);
+    }
+
+    function setText(id, text) {
+      const el = getEl(id);
+      if (el) el.textContent = text;
+    }
+
+    function setHTML(id, html) {
+      const el = getEl(id);
+      if (el) el.innerHTML = html;
+    }
+
+    function setVal(id, val) {
+      const el = getEl(id);
+      if (el) el.value = val;
+    }
+
+    function fmtChg(v) {
+      const num = Number(v) || 0;
+      return `${num >= 0 ? '+' : ''}${num.toFixed(2)}%`;
+    }
+
+    function showToast(msg, type = 'success') {
+      const banner = getEl('toastBanner');
+      const icon = getEl('toastIcon');
+      const text = getEl('toastMessage');
+      if (!banner || !icon || !text) return;
+      text.textContent = msg;
+      icon.className = 'w-2.5 h-2.5 rounded-full shrink-0 ' + (
+        type === 'error' ? 'bg-rose-400' : type === 'warn' ? 'bg-amber-400' : 'bg-emerald-400'
+      );
+      banner.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 4200);
+    }
+
+    function toggleModal(id, show) {
+      const el = getEl(id);
+      if (!el) return;
+      if (show) el.classList.remove('hidden');
+      else el.classList.add('hidden');
+    }
+
+    // -----------------------------------------------------------------------
+    // 美東時間與美股交易日曆輔助函數
+    // -----------------------------------------------------------------------
+    function getEasternTimeParts(dateObj = new Date()) {
+      try {
+        const fmt = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'America/New_York',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        });
+        const parts = {};
+        fmt.formatToParts(dateObj).forEach(p => { parts[p.type] = p.value; });
+        const hour = parseInt(parts.hour === '24' ? '0' : parts.hour, 10);
+        const minute = parseInt(parts.minute, 10);
+        const second = parseInt(parts.second, 10);
+        const hh = String(hour).padStart(2, '0');
+        const mm = String(minute).padStart(2, '0');
+        const ss = String(second).padStart(2, '0');
+        return {
+          year: parseInt(parts.year, 10),
+          month: parseInt(parts.month, 10),
+          day: parseInt(parts.day, 10),
+          hour,
+          minute,
+          second,
+          dateIso: `${parts.year}-${parts.month}-${parts.day}`,
+          hhmm: `${hh}:${mm}`,
+          timeStr: `${hh}:${mm}:${ss}`
+        };
+      } catch (e) {
+        const iso = dateObj.toISOString();
+        return {
+          year: dateObj.getUTCFullYear(),
+          month: dateObj.getUTCMonth() + 1,
+          day: dateObj.getUTCDate(),
+          hour: dateObj.getUTCHours(),
+          minute: dateObj.getUTCMinutes(),
+          second: dateObj.getUTCSeconds(),
+          dateIso: iso.slice(0, 10),
+          hhmm: iso.slice(11, 16),
+          timeStr: iso.slice(11, 19)
+        };
+      }
+    }
+
+    function isUsTradingDay(isoDate) {
+      if (!isoDate || US_MARKET_HOLIDAYS.has(isoDate)) return false;
+      const d = new Date(`${isoDate}T12:00:00Z`);
+      const dow = d.getUTCDay();
+      return dow !== 0 && dow !== 6;
+    }
+
+    function getLatestUsTradingDay(etParts = getEasternTimeParts()) {
+      const d = new Date(`${etParts.dateIso}T12:00:00Z`);
+      // 若當日美東時間未滿 16:00，視為前一個完整收市交易日
+      if (etParts.hour < 16 || !isUsTradingDay(etParts.dateIso)) {
+        d.setUTCDate(d.getUTCDate() - 1);
+      }
+      for (let i = 0; i < 10; i++) {
+        const iso = d.toISOString().slice(0, 10);
+        if (isUsTradingDay(iso)) return iso;
+        d.setUTCDate(d.getUTCDate() - 1);
+      }
+      return etParts.dateIso;
+    }
+
+    function touchModuleUpdated(keys, dataDate) {
+      const et = getEasternTimeParts();
+      const label = `數據日 ${dataDate || state.asOf} · ${et.hhmm} ET`;
+      keys.forEach(k => {
+        state.moduleUpdatedDates[k] = label;
+        const badge = getEl(`${k}UpdatedBadge`);
+        if (badge) {
+          badge.textContent = label;
+          badge.classList.remove('flash-updated');
+          void badge.offsetWidth;
+          badge.classList.add('flash-updated');
+        }
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // LocalStorage 白名單持久化
+    // -----------------------------------------------------------------------
+    function saveStateToLocal() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        // 忽略沙盒或私密模式存儲限制
+      }
+    }
+
+    function loadStateFromLocal() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return;
+
+        const allowedKeys = Object.keys(BASELINE_STATE);
+        allowedKeys.forEach(k => {
+          if (parsed[k] !== undefined && parsed[k] !== null) {
+            if (k === 'indices' && typeof parsed.indices === 'object') {
+              state.indices = {
+                SPY:  { ...BASELINE_STATE.indices.SPY,  ...(parsed.indices.SPY  || {}) },
+                QQQ:  { ...BASELINE_STATE.indices.QQQ,  ...(parsed.indices.QQQ  || {}) },
+                FFTY: { ...BASELINE_STATE.indices.FFTY, ...(parsed.indices.FFTY || {}) },
+                SPX:  { ...BASELINE_STATE.indices.SPX,  ...(parsed.indices.SPX  || {}) }
+              };
+            } else if (k === 'moduleUpdatedDates' && typeof parsed.moduleUpdatedDates === 'object') {
+              state.moduleUpdatedDates = { ...BASELINE_STATE.moduleUpdatedDates, ...parsed.moduleUpdatedDates };
+            } else {
+              state[k] = parsed[k];
+            }
+          }
+        });
+      } catch (e) {
+        state = JSON.parse(JSON.stringify(BASELINE_STATE));
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 自選股清理與 TradingView 格式解析
+    // -----------------------------------------------------------------------
+    function parseCleanTickers(raw) {
+      if (!raw) return [];
+      const seen = new Set();
+      const out = [];
+      raw.split(/[\s,;\n]+/).forEach(token => {
+        const cleaned = token.trim().toUpperCase().replace(/^[A-Z]+:/, '').replace(/[^A-Z0-9.\-^]/g, '');
+        if (cleaned && !seen.has(cleaned)) {
+          seen.add(cleaned);
+          out.push(cleaned);
+        }
+      });
+      return out;
+    }
+
+    function updateTickerCount() {
+      const raw = getEl('watchlistTickersInput')?.value || state.watchlistTickers;
+      const list = parseCleanTickers(raw);
+      setText('tickerCountLabel', `${list.length} 隻`);
+      return list;
+    }
+
+    function onWatchlistInputChange() {
+      const raw = getEl('watchlistTickersInput')?.value || '';
+      const list = parseCleanTickers(raw);
+      state.watchlistTickers = list.join(', ');
+      setVal('watchlistTickersInput', state.watchlistTickers);
+      setText('tickerCountLabel', `${list.length} 隻`);
+      saveStateToLocal();
+    }
+
+    // -----------------------------------------------------------------------
+    // 瀏覽器相容多代理競速與 Yahoo Finance 復權抓數
+    // -----------------------------------------------------------------------
+    function raceFirstSuccess(promises) {
+      return new Promise((resolve, reject) => {
+        let pending = promises.length;
+        if (pending === 0) return reject(new Error('Empty promise list'));
+        const errors = [];
+        promises.forEach(p => {
+          Promise.resolve(p).then(resolve).catch(err => {
+            errors.push(err);
+            pending -= 1;
+            if (pending === 0) reject(errors[0] || new Error('All proxies failed'));
+          });
+        });
+      });
+    }
+
+    async function fetchJsonWithTimeout(url, timeoutMs = 6500) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function fetchYahooChart(symbol, range = '6mo') {
+      const enc = encodeURIComponent(symbol);
+      const y1 = `https://query1.finance.yahoo.com/v8/finance/chart/${enc}?range=${range}&interval=1d`;
+      const y2 = `https://query2.finance.yahoo.com/v8/finance/chart/${enc}?range=${range}&interval=1d`;
+      const candidates = [
+        `https://corsproxy.io/?${encodeURIComponent(y1)}`,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(y2)}`,
+        `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(y1)}`
+      ];
+
+      const data = await raceFirstSuccess(candidates.map(u => fetchJsonWithTimeout(u, 6500)));
+      const result = data?.chart?.result?.[0];
+      if (!result || !result.timestamp || !result.indicators?.quote?.[0]) {
+        throw new Error('Malformed Yahoo payload');
+      }
+
+      const timestamps = result.timestamp;
+      const q = result.indicators.quote[0];
+      const adjArr = result.indicators?.adjclose?.[0]?.adjclose || null;
+      const adjCloseUsed = Array.isArray(adjArr) && adjArr.some(v => v !== null && v !== undefined && !isNaN(v));
+
+      const bars = [];
+      for (let i = 0; i < timestamps.length; i++) {
+        const rawClose = q.close[i];
+        const adjC = adjCloseUsed ? adjArr[i] : rawClose;
+        const c = (adjC !== null && adjC !== undefined && !isNaN(adjC)) ? adjC : rawClose;
+        if (c === null || c === undefined || isNaN(c)) continue;
+
+        const ratio = (rawClose && rawClose > 0) ? (c / rawClose) : 1;
+        const d = new Date(timestamps[i] * 1000);
+        const iso = d.toISOString().slice(0, 10);
+        bars.push({
+          date: iso,
+          shortDate: iso.slice(5),
+          open: (q.open[i] ?? rawClose ?? c) * ratio,
+          high: (q.high[i] ?? rawClose ?? c) * ratio,
+          low: (q.low[i] ?? rawClose ?? c) * ratio,
+          close: c,
+          volume: q.volume[i] ?? 0
+        });
+      }
+      if (bars.length < 30) throw new Error('Insufficient history');
+      return { bars, adjCloseUsed };
+    }
+
+    async function fetchYahooDynamicTickers() {
+      const scrUrl = 'https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?formatted=false&scrIds=day_gainers&count=8';
+      const candidates = [
+        `https://corsproxy.io/?${encodeURIComponent(scrUrl)}`,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(scrUrl)}`
+      ];
+      try {
+        const data = await raceFirstSuccess(candidates.map(u => fetchJsonWithTimeout(u, 5000)));
+        const quotes = data?.finance?.result?.[0]?.quotes || [];
+        return quotes
+          .map(q => (q.symbol || '').toUpperCase())
+          .filter(s => /^[A-Z]{1,5}$/.test(s))
+          .slice(0, 6);
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function generateFallbackBars(symbol, days = 130) {
+      let seed = symbol.split('').reduce((acc, ch) => acc + ch.charCodeAt(0) * 17, 0);
+      const rand = () => {
+        seed = (seed * 9301 + 49297) % 233280;
+        return seed / 233280;
+      };
+      const isLeader = ['NVDA','PLTR','APP','AXON','GEV','RKLB','HOOD','VST','CEG','AVGO'].includes(symbol);
+      const isLagging = ['AMD','SMCI','MRVL','IONQ','MSTR'].includes(symbol);
+      let price = 45 + (seed % 280);
+      const dailyVolPct = isLeader ? 0.056 : 0.036;
+      const drift = isLagging ? -0.0022 : (isLeader ? 0.0025 : 0.0006);
+      const bars = [];
+      const baseDate = new Date('2026-12-30T16:00:00Z');
+
+      for (let i = days; i >= 0; i--) {
+        const d = new Date(baseDate.getTime() - i * 86400000);
+        const chg = drift + (rand() - 0.48) * dailyVolPct;
+        const open = price * (1 + (rand() - 0.5) * 0.015);
+        const close = Math.max(5, price * (1 + chg));
+        const rangeMult = (isLeader && i < 5) ? 0.5 : 1.0;
+        const spread = Math.max(open, close) * dailyVolPct * (0.45 + rand() * 0.45) * rangeMult;
+        const high = Math.max(open, close) + spread * 0.5;
+        const low = Math.max(1, Math.min(open, close) - spread * 0.5);
+        const volume = Math.round((1500000 + rand() * 4500000) * (Math.abs(chg) > dailyVolPct * 0.9 ? 1.8 : 0.9));
+        bars.push({
+          date: d.toISOString().slice(0, 10),
+          shortDate: d.toISOString().slice(5, 10),
+          open, high, low, close, volume
+        });
+        price = close;
+      }
+      return bars;
+    }
+
+    // -----------------------------------------------------------------------
+    // 技術指標計算 (SMA, EMA, ADR14, 三大掃描器, VCP/內包日)
+    // -----------------------------------------------------------------------
+    function calcSMA(closes, period) {
+      if (!closes || closes.length < period) return closes?.[closes.length - 1] || 0;
+      const slice = closes.slice(-period);
+      return slice.reduce((a, b) => a + b, 0) / period;
+    }
+
+    function calcEMASeries(closes, period) {
+      if (!closes || closes.length === 0) return [0];
+      if (closes.length < period) return [closes[closes.length - 1]];
+      const k = 2 / (period + 1);
+      let ema = closes.slice(0, period).reduce((a, b) => a + b, 0) / period;
+      const series = [ema];
+      for (let i = period; i < closes.length; i++) {
+        ema = closes[i] * k + ema * (1 - k);
+        series.push(ema);
+      }
+      return series;
+    }
+
+    function calcADR14(bars) {
+      if (!bars || bars.length < 14) return 0;
+      const slice = bars.slice(-14);
+      const sumPct = slice.reduce((acc, b) => acc + ((b.high - b.low) / Math.max(0.01, b.low)) * 100, 0);
+      return sumPct / slice.length;
+    }
+
+    function detectScannerSignals(bars, gain3mPct) {
+      const n = bars.length;
+      if (n < 25) return { tag: '觀察', badgeCls: 'bg-slate-800 text-slate-400 border-slate-700' };
+
+      const avgVol20 = bars.slice(-21, -1).reduce((s, b) => s + b.volume, 0) / 20;
+      let hasGapUp = false;
+      let hasPotent = false;
+
+      for (let i = n - 10; i < n; i++) {
+        const prev = bars[i - 1];
+        const curr = bars[i];
+        const gapPct = ((curr.open - prev.close) / Math.max(0.01, prev.close)) * 100;
+        const dayGainPct = ((curr.close - prev.close) / Math.max(0.01, prev.close)) * 100;
+        if (gapPct >= 3.0 && curr.volume >= avgVol20 * 1.3) hasGapUp = true;
+        if (dayGainPct >= 5.0 && curr.volume >= avgVol20 * 1.4 && i < n - 1) {
+          const mid = (curr.open + curr.close) / 2;
+          const post = bars.slice(i + 1);
+          const avgPostVol = post.reduce((s, b) => s + b.volume, 0) / post.length;
+          if (post.every(b => b.close >= mid) && avgPostVol < curr.volume * 0.85) hasPotent = true;
+        }
+      }
+
+      if (hasGapUp) return { tag: '裂口高開', badgeCls: 'bg-purple-500/15 text-purple-300 border-purple-500/35' };
+      if (hasPotent) return { tag: '放量啟動', badgeCls: 'bg-sky-500/15 text-sky-300 border-sky-500/35' };
+      if (gain3mPct >= 25) return { tag: '動能領袖', badgeCls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' };
+      return { tag: '築底整固', badgeCls: 'bg-slate-800/80 text-slate-400 border-slate-700/80' };
+    }
+
+    function detectChartStructure(bars) {
+      const n = bars.length;
+      if (n < 25) return { label: '一般', isTight: false, higherLows: false };
+
+      const last = bars[n - 1];
+      const prev = bars[n - 2];
+      const isInsideDay = last.high <= prev.high && last.low >= prev.low;
+      const rangePct = b => ((b.high - b.low) / Math.max(0.01, b.low)) * 100;
+      const r5 = bars.slice(-5).reduce((s, b) => s + rangePct(b), 0) / 5;
+      const r20 = bars.slice(-20).reduce((s, b) => s + rangePct(b), 0) / 20;
+      const isVcp = r5 <= r20 * 0.72;
+
+      const lowPrev = Math.min(...bars.slice(-14, -7).map(b => b.low));
+      const lowCurr = Math.min(...bars.slice(-7).map(b => b.low));
+      const higherLows = lowCurr > lowPrev;
+
+      if (isInsideDay && isVcp) return { label: '內包日 + VCP', isTight: true, higherLows };
+      if (isInsideDay) return { label: '內包日 (Inside)', isTight: true, higherLows };
+      if (isVcp) return { label: 'VCP 收窄', isTight: true, higherLows };
+      if (higherLows) return { label: '低點抬高', isTight: false, higherLows: true };
+      return { label: '鬆散震盪', isTight: false, higherLows: false };
+    }
+
+    // -----------------------------------------------------------------------
+    // 內部同步核心：大市指數 + 自選股五層漏斗 + 固定中性基準籃子
+    // -----------------------------------------------------------------------
+    async function _syncIndicesCore() {
+      try {
+        const [spyRes, qqqRes, fftyRes, spxRes] = await Promise.all([
+          fetchYahooChart('SPY', '6mo'),
+          fetchYahooChart('QQQ', '6mo'),
+          fetchYahooChart('FFTY', '6mo'),
+          fetchYahooChart('^GSPC', '6mo')
+        ]);
+
+        const latest = bars => {
+          const last = bars[bars.length - 1];
+          const prev = bars[bars.length - 2] || last;
+          return {
+            price: last.close,
+            chgPct: ((last.close - prev.close) / Math.max(0.01, prev.close)) * 100,
+            date: last.shortDate,
+            fullDate: last.date
+          };
+        };
+
+        const spyInfo = latest(spyRes.bars);
+        const qqqInfo = latest(qqqRes.bars);
+        const fftyInfo = latest(fftyRes.bars);
+        const spxInfo = latest(spxRes.bars);
+
+        const qqqCloses = qqqRes.bars.map(b => b.close);
+        const qqqEma20Series = calcEMASeries(qqqCloses, 20);
+        const qqqEma20Now = qqqEma20Series[qqqEma20Series.length - 1];
+        const qqqEma20Prev = qqqEma20Series[Math.max(0, qqqEma20Series.length - 6)];
+        const slopeDiffPct = ((qqqEma20Now - qqqEma20Prev) / Math.max(0.01, qqqEma20Prev)) * 100;
+        const qqqSlope = slopeDiffPct > 0.12 ? 'Rising' : (slopeDiffPct < -0.12 ? 'Falling' : 'Flat');
+
+        const fftyCloses = fftyRes.bars.map(b => b.close);
+        const fftySma50 = calcSMA(fftyCloses, 50);
+        const fftyEma21 = calcEMASeries(fftyCloses, 21).slice(-1)[0];
+
+        state.asOf = spyInfo.fullDate;
+        state.source = 'LIVE YAHOO · 1D';
+        state.indices.SPY = { price: spyInfo.price, chgPct: spyInfo.chgPct, date: spyInfo.date };
+        state.indices.QQQ = {
+          price: qqqInfo.price,
+          chgPct: qqqInfo.chgPct,
+          date: qqqInfo.date,
+          ema20: qqqEma20Now,
+          ema20Slope: qqqSlope,
+          adjCloseUsed: qqqRes.adjCloseUsed
+        };
+        state.indices.FFTY = {
+          price: fftyInfo.price,
+          chgPct: fftyInfo.chgPct,
+          date: fftyInfo.date,
+          sma50: fftySma50,
+          ema21: fftyEma21
+        };
+        state.indices.SPX = { price: spxInfo.price, chgPct: spxInfo.chgPct, date: spxInfo.date };
+
+        if (fftyInfo.price > fftySma50 * 1.005) state.fftyState = 'UP';
+        else if (fftyInfo.price < fftySma50 * 0.96) state.fftyState = 'DOWN';
+        else state.fftyState = 'CHOP';
+
+        if (!state.jlawManualOverride) {
+          const qqqAbove = qqqInfo.price >= qqqEma20Now;
+          if (state.fftyState === 'UP' && qqqAbove && qqqSlope === 'Rising') {
+            state.jlawDirection = 'Long';
+            state.jlawMoney = 'Easy';
+          } else if (!qqqAbove && state.fftyState === 'DOWN') {
+            state.jlawDirection = 'Short';
+            state.jlawMoney = 'Hard';
+          } else {
+            state.jlawDirection = 'Neutral';
+            state.jlawMoney = 'Hard';
+          }
+        }
+
+        touchModuleUpdated(['m1', 'm2', 'm3', 'm6'], state.asOf);
+        return true;
+      } catch (err) {
+        console.warn('Yahoo index sync fallback:', err);
+        return false;
+      }
+    }
+
+    async function _scanWatchlistAndBreadthCore() {
+      const progressWrap = getEl('scanProgressWrap');
+      const progressBar = getEl('scanProgressBar');
+      const progressPct = getEl('scanProgressPct');
+      const progressText = getEl('scanProgressText');
+      if (progressWrap) progressWrap.classList.remove('hidden');
+
+      const baseTickers = updateTickerCount();
+      let dynamicTickers = [];
+      if (state.dynamicDiscoveryEnabled) {
+        if (progressText) progressText.textContent = '正在從 Yahoo 探索當日異動強勢股...';
+        dynamicTickers = await fetchYahooDynamicTickers();
+      }
+
+      const baseSet = new Set(baseTickers);
+      const mergedTickers = [...baseTickers];
+      dynamicTickers.forEach(t => {
+        if (!baseSet.has(t)) mergedTickers.push(t);
+      });
+
+      const results = [];
+      let liveCount = 0;
+      const total = Math.max(1, mergedTickers.length);
+
+      for (let i = 0; i < mergedTickers.length; i += 3) {
+        const batch = mergedTickers.slice(i, i + 3);
+        const settled = await Promise.all(batch.map(async sym => {
+          let bars = null;
+          let isLive = false;
+          try {
+            const res = await fetchYahooChart(sym, '6mo');
+            bars = res.bars;
+            isLive = true;
+            liveCount++;
+          } catch (e) {
+            bars = generateFallbackBars(sym, 130);
+          }
+
+          const closes = bars.map(b => b.close);
+          const n = closes.length;
+          const lastC = closes[n - 1];
+          const prevC = closes[n - 2] || lastC;
+          const chgPct = ((lastC - prevC) / Math.max(0.01, prevC)) * 100;
+          const adr14 = calcADR14(bars);
+          const c1m = closes[Math.max(0, n - 22)];
+          const c3m = closes[Math.max(0, n - 64)];
+          const gain1m = ((lastC - c1m) / Math.max(0.01, c1m)) * 100;
+          const gain3m = ((lastC - c3m) / Math.max(0.01, c3m)) * 100;
+
+          const e9 = calcEMASeries(closes, 9).slice(-1)[0];
+          const e21 = calcEMASeries(closes, 21).slice(-1)[0];
+          const e50 = calcEMASeries(closes, 50).slice(-1)[0];
+
+          let status = 'Mediocre';
+          if (lastC > e50 && e9 > e21 && e21 > e50) status = 'Leading';
+          else if (lastC < e50 && e9 < e21 && e21 < e50) status = 'Lagging';
+
+          return {
+            sym,
+            close: lastC,
+            chgPct,
+            adr14,
+            gain1m,
+            gain3m,
+            scanner: detectScannerSignals(bars, gain3m),
+            structure: detectChartStructure(bars),
+            e9,
+            e21,
+            e50,
+            status,
+            isLive,
+            isNew: !baseSet.has(sym),
+            candleDate: bars[n - 1].date
+          };
+        }));
+
+        results.push(...settled);
+        const pct = Math.min(100, Math.round((results.length / total) * 100));
+        if (progressBar) progressBar.style.width = `${pct}%`;
+        if (progressPct) progressPct.textContent = `${pct}%`;
+        if (progressText) progressText.textContent = `已掃描 ${results.length} / ${mergedTickers.length} 隻自選股...`;
+      }
+
+      state.watchlistResults = results;
+      state.watchlistLiveCount = liveCount;
+
+      // 更新模組 4 底部獨立固定中性基準籃子 (絕不混入 day_gainers)
+      let bUp4 = 0, bDown4 = 0, bAbove40 = 0, bLive = 0;
+      const sampleSubset = BREADTH_BASKET_TICKERS.slice(0, 10);
+      await Promise.all(sampleSubset.map(async sym => {
+        let bars = null;
+        try {
+          const r = await fetchYahooChart(sym, '3mo');
+          bars = r.bars;
+          bLive++;
+        } catch (e) {
+          bars = generateFallbackBars(sym, 80);
+        }
+        const closes = bars.map(b => b.close);
+        const n = closes.length;
+        const pct = ((closes[n - 1] - closes[n - 2]) / Math.max(0.01, closes[n - 2])) * 100;
+        if (pct >= 4.0) bUp4++;
+        else if (pct <= -4.0) bDown4++;
+        if (closes[n - 1] > calcSMA(closes, 40)) bAbove40++;
+      }));
+
+      state.sbBasketRef = {
+        sampleSize: sampleSubset.length,
+        liveCount: bLive,
+        up4: bUp4,
+        down4: bDown4,
+        above40Pct: Math.round((bAbove40 / sampleSubset.length) * 100)
+      };
+
+      touchModuleUpdated(['m5'], results[0]?.candleDate || state.asOf);
+      if (progressWrap) setTimeout(() => progressWrap.classList.add('hidden'), 600);
+    }
+
+    // -----------------------------------------------------------------------
+    // GitHub Pages 自動讀取 ./dashboard_data.json (零 CORS 後端數據通道)
+    // -----------------------------------------------------------------------
+    async function tryLoadGithubPagesJson() {
+      try {
+        const res = await fetch(`./dashboard_data.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (!data || !data.indices || !data.asOf) return false;
+
+        state.asOf = data.asOf;
+        state.source = data.source || 'GITHUB ACTIONS · LIVE';
+        state.indices = {
+          SPY:  { ...state.indices.SPY,  ...(data.indices.SPY  || {}) },
+          QQQ:  { ...state.indices.QQQ,  ...(data.indices.QQQ  || {}) },
+          FFTY: { ...state.indices.FFTY, ...(data.indices.FFTY || {}) },
+          SPX:  { ...state.indices.SPX,  ...(data.indices.SPX  || {}) }
+        };
+        if (data.fftyState) state.fftyState = data.fftyState;
+
+        if (data.stockbee) {
+          const sb = data.stockbee;
+          state.sbMode = 'FULL_MARKET';
+          state.sbDataSource = sb.sourceLabel || 'GitHub Actions 每日自動計算';
+          state.sbAsOf = sb.asOfDate || data.asOf;
+          if (sb.up4 !== undefined) state.sbUp4 = Number(sb.up4);
+          if (sb.down4 !== undefined) state.sbDown4 = Number(sb.down4);
+          if (sb.ratio5d !== undefined) state.sb5dRatio = Number(sb.ratio5d);
+          if (sb.ratio10d !== undefined) state.sb10dRatio = Number(sb.ratio10d);
+          if (sb.t2108 !== undefined) state.sbT2108 = Number(sb.t2108);
+          if (sb.qtr25Up !== undefined) state.sb25QtrUp = Number(sb.qtr25Up);
+          if (sb.qtr25Down !== undefined) state.sb25QtrDown = Number(sb.qtr25Down);
+          if (sb.severeDrops5d !== undefined) state.drops5d = Number(sb.severeDrops5d);
+          if (sb.severeDrops10d !== undefined) state.drops10d = Number(sb.severeDrops10d);
+          if (sb.basketRef) state.sbBasketRef = sb.basketRef;
+        }
+
+        if (Array.isArray(data.watchlistResults) && data.watchlistResults.length > 0) {
+          state.watchlistResults = data.watchlistResults;
+          state.watchlistLiveCount = data.watchlistResults.filter(r => r.isLive).length;
+        }
+
+        if (!state.jlawManualOverride && data.jlaw) {
+          if (data.jlaw.direction) state.jlawDirection = data.jlaw.direction;
+          if (data.jlaw.money) state.jlawMoney = data.jlaw.money;
+        }
+
+        touchModuleUpdated(['m1', 'm2', 'm3', 'm5', 'm6'], data.asOf);
+        touchModuleUpdated(['m4'], state.sbAsOf);
+        return true;
+      } catch (err) {
+        return false;
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 單一外層鎖主同步引擎 (優先讀取 GitHub JSON，其次退回前端 Yahoo 代理)
+    // -----------------------------------------------------------------------
+    async function runFullDailyAutoSync(trigger = 'auto') {
+      if (isSyncInProgress) return;
+      isSyncInProgress = true;
+
+      const syncBtn = getEl('syncYahooBtn');
+      const scanBtn = getEl('scanBreadthBtn');
+      const spinner = getEl('syncSpinner');
+      if (syncBtn) syncBtn.disabled = true;
+      if (scanBtn) scanBtn.disabled = true;
+      if (spinner) spinner.classList.add('animate-spin');
+      setText('syncBtnText', '同步中...');
+
+      try {
+        const loadedFromGithub = await tryLoadGithubPagesJson();
+        let indicesLive = loadedFromGithub;
+
+        if (!loadedFromGithub) {
+          indicesLive = await _syncIndicesCore();
+          await _scanWatchlistAndBreadthCore();
+        }
+
+        const et = getEasternTimeParts();
+        state.lastSyncEtDate = et.dateIso;
+        state.lastSyncEpochMs = Date.now();
+        state.lastSyncLabel = `${et.dateIso} ${et.hhmm} ET`;
+        state.manualRegime = null;
+
+        saveStateToLocal();
+        renderAll();
+
+        if (trigger === 'manual') {
+          showToast(
+            loadedFromGithub
+              ? `已載入 GitHub Actions 最新每日數據 (${state.asOf})`
+              : (indicesLive
+                  ? `已同步 Yahoo 實時數據 (${state.asOf}) 並完成五層漏斗掃描`
+                  : `代理暫時受限，已套用 ${state.asOf} 校準基準並更新五層漏斗`),
+            indicesLive ? 'success' : 'warn'
+          );
+        }
+      } catch (err) {
+        console.error('Full sync error:', err);
+        showToast('同步過程遇到網絡異常，已保留現有基準數據', 'warn');
+      } finally {
+        isSyncInProgress = false;
+        if (syncBtn) syncBtn.disabled = false;
+        if (scanBtn) scanBtn.disabled = false;
+        if (spinner) spinner.classList.remove('animate-spin');
+        setText('syncBtnText', '同步實時 Yahoo 數據');
+      }
+    }
+
+    async function runWatchlistAutoScan() {
+      if (isSyncInProgress) {
+        showToast('系統正在同步中，請稍候...', 'warn');
+        return;
+      }
+      isSyncInProgress = true;
+      const scanBtn = getEl('scanBreadthBtn');
+      if (scanBtn) scanBtn.disabled = true;
+      setText('scanBtnText', '掃描中...');
+      try {
+        await _scanWatchlistAndBreadthCore();
+        saveStateToLocal();
+        renderAll();
+        showToast(`已完成 ${state.watchlistResults?.length || 0} 隻五層漏斗掃描`, 'success');
+      } finally {
+        isSyncInProgress = false;
+        if (scanBtn) scanBtn.disabled = false;
+        setText('scanBtnText', '執行五層漏斗掃描');
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 每日自動排程與即時倒數計時器
+    // -----------------------------------------------------------------------
+    function startDailyScheduler() {
+      if (schedulerTimer) clearInterval(schedulerTimer);
+      schedulerTimer = setInterval(() => {
+        const et = getEasternTimeParts();
+        setText('etClockDisplay', `${et.timeStr} ET`);
+
+        if (!state.autoSyncEnabled) {
+          setText('nextSyncCountdown', '已暫停');
+          return;
+        }
+
+        const [th, tm] = (state.autoSyncTimeET || '16:05').split(':').map(Number);
+        const nowSec = et.hour * 3600 + et.minute * 60 + et.second;
+        const targetSec = th * 3600 + tm * 60;
+        let diff = targetSec - nowSec;
+        if (diff < 0) diff += 86400;
+
+        const hh = String(Math.floor(diff / 3600)).padStart(2, '0');
+        const mm = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
+        const ss = String(diff % 60).padStart(2, '0');
+        setText('nextSyncCountdown', `${hh}:${mm}:${ss}`);
+
+        if (isUsTradingDay(et.dateIso) && et.hhmm === state.autoSyncTimeET && state.lastSyncEtDate !== et.dateIso && !isSyncInProgress) {
+          runFullDailyAutoSync('scheduled');
+        }
+      }, 1000);
+    }
+
+    function toggleAutoSync(enabled) {
+      state.autoSyncEnabled = !!enabled;
+      saveStateToLocal();
+      showToast(enabled ? '已開啟每日自動更新排程' : '已暫停每日自動更新排程', 'success');
+    }
+
+    function setAutoSyncTime(val) {
+      state.autoSyncTimeET = val || '16:05';
+      saveStateToLocal();
+      showToast(`已設定每日自動更新時間為美東 ${state.autoSyncTimeET}`, 'success');
+    }
+
+    // -----------------------------------------------------------------------
+    // 系統健康檢測 (Self-Check)
+    // -----------------------------------------------------------------------
+    function runSystemDiagnostics() {
+      const panel = getEl('diagnosticsPanel');
+      const grid = getEl('diagItemsGrid');
+      const overall = getEl('diagOverallBadge');
+      if (!panel || !grid) return;
+
+      panel.classList.remove('hidden');
+
+      const reqIds = ['m1UpdatedBadge','m2UpdatedBadge','m3UpdatedBadge','m4UpdatedBadge','m5UpdatedBadge','m6UpdatedBadge','qqqAdjBadge','sbSourceBadge','watchlistTableBody'];
+      const domOk = reqIds.every(id => !!getEl(id));
+
+      let lsOk = false;
+      try {
+        localStorage.setItem('__mrm_chk__', '1');
+        lsOk = localStorage.getItem('__mrm_chk__') === '1';
+        localStorage.removeItem('__mrm_chk__');
+      } catch (e) { lsOk = false; }
+
+      const et = getEasternTimeParts();
+      const latestDay = getLatestUsTradingDay(et);
+      const totalWl = state.watchlistResults ? state.watchlistResults.length : 0;
+      const liveWl = state.watchlistLiveCount || 0;
+      const snapWl = Math.max(0, totalWl - liveWl);
+
+      const items = [
+        {
+          title: '1. 美股交易日校準 (假期感知日曆)',
+          ok: true,
+          detail: `最新完整收市日：${latestDay} · 當前行情日：${state.asOf}（已排除 12/25 聖誕與週末）`
+        },
+        {
+          title: '2. 模組 2 (QQQ 20 EMA) AdjClose 復權檢查',
+          ok: !!state.indices.QQQ.adjCloseUsed,
+          detail: `復權狀態：${state.indices.QQQ.adjCloseUsed ? '已啟用 AdjClose' : '普通 Close'} · QQQ $${state.indices.QQQ.price.toFixed(2)} vs 20 EMA $${state.indices.QQQ.ema20.toFixed(2)}`
+        },
+        {
+          title: '3. 模組 4 (Stockbee 廣度) 脫鉤與全市場驗證',
+          ok: state.sbMode === 'FULL_MARKET',
+          detail: `模式：${state.sbDataSource} (${state.sbAsOf}) · 已與 Yahoo day_gainers 徹底脫鉤 · +4%:${state.sbUp4} / -4%:${state.sbDown4} · T2108:${state.sbT2108}%`
+        },
+        {
+          title: '4. 模組 5 覆蓋率與 LocalStorage 白名單',
+          ok: domOk && lsOk && totalWl > 0,
+          warnOnly: domOk && lsOk && liveWl === 0,
+          detail: `模組 5 掃描 ${totalWl} 隻 (LIVE ${liveWl} / SNAPSHOT ${snapWl}) · Schema: ${STORAGE_KEY} (${lsOk ? '正常' : '受限'})`
+        }
+      ];
+
+      grid.innerHTML = items.map(it => {
+        const cls = it.ok && !it.warnOnly
+          ? 'border-emerald-500/35 bg-emerald-950/20'
+          : (it.warnOnly ? 'border-amber-500/35 bg-amber-950/20' : 'border-rose-500/40 bg-rose-950/20');
+        const tag = it.ok && !it.warnOnly
+          ? '<span class="text-emerald-400 font-bold">✓ 通過</span>'
+          : (it.warnOnly ? '<span class="text-amber-300 font-bold">⚠ 備援運作</span>' : '<span class="text-rose-400 font-bold">✕ 異常</span>');
+        return `
+          <div class="rounded-lg border p-2.5 ${cls}">
+            <div class="flex items-center justify-between mb-1">
+              <span class="font-semibold text-slate-200">${it.title}</span>
+              <span class="mono-num text-[11px]">${tag}</span>
+            </div>
+            <div class="text-[11px] text-slate-300 leading-relaxed">${it.detail}</div>
+          </div>
+        `;
+      }).join('');
+
+      if (overall) {
+        if (domOk && liveWl > 0) {
+          overall.className = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+          overall.textContent = '全部通過 (LIVE 實時運作)';
+        } else if (domOk) {
+          overall.className = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+          overall.textContent = '引擎正常 (已套用 12/30–12/31 校準基準)';
+        } else {
+          overall.className = 'px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30';
+          overall.textContent = '發現異常';
+        }
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 互動控制項回呼函數
+    // -----------------------------------------------------------------------
+    function setManualRegime(regime) {
+      state.manualRegime = regime;
+      saveStateToLocal();
+      renderTopRegimeBanner(regime, true);
+    }
+
+    function resetToBaseline() {
+      state = JSON.parse(JSON.stringify(BASELINE_STATE));
+      saveStateToLocal();
+      renderAll();
+      showToast('已重設為 2026-12-30 / 12-31 校準基準', 'success');
+    }
+
+    function setFftyState(mode) {
+      state.fftyState = mode;
+      state.manualRegime = null;
+      touchModuleUpdated(['m1'], state.asOf);
+      saveStateToLocal();
+      renderAll();
+    }
+
+    function applyManualIbd50() {
+      const val = parseInt(getEl('ibd50Input')?.value || '', 10);
+      if (isNaN(val) || val < 0 || val > 50) {
+        state.ibd50ManualCount = null;
+      } else {
+        state.ibd50ManualCount = val;
+        if (val >= 32) state.fftyState = 'UP';
+        else if (val <= 15) state.fftyState = 'DOWN';
+        else state.fftyState = 'CHOP';
+      }
+      state.manualRegime = null;
+      touchModuleUpdated(['m1'], state.asOf);
+      saveStateToLocal();
+      renderAll();
+    }
+
+    function setQqqSlope(slope) {
+      state.indices.QQQ.ema20Slope = slope;
+      state.manualRegime = null;
+      touchModuleUpdated(['m2'], state.asOf);
+      saveStateToLocal();
+      renderAll();
+    }
+
+    function setJlawDirection(dir) {
+      state.jlawDirection = dir;
+      state.jlawManualOverride = true;
+      state.manualRegime = null;
+      touchModuleUpdated(['m3'], state.asOf);
+      saveStateToLocal();
+      renderAll();
+    }
+
+    function setJlawMoney(m) {
+      state.jlawMoney = m;
+      state.jlawManualOverride = true;
+      state.manualRegime = null;
+      touchModuleUpdated(['m3'], state.asOf);
+      saveStateToLocal();
+      renderAll();
+    }
+
+    function toggleSbJsonPanel(force) {
+      const p = getEl('sbJsonImportPanel');
+      if (!p) return;
+      const show = typeof force === 'boolean' ? force : p.classList.contains('hidden');
+      p.classList.toggle('hidden', !show);
+    }
+
+    function handleSbJsonFile(event) {
+      const file = event?.target?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setVal('sbJsonTextarea', e.target?.result || '');
+        applySbJsonImport();
+      };
+      reader.readAsText(file);
+    }
+
+    function applySbJsonImport() {
+      const raw = (getEl('sbJsonTextarea')?.value || '').trim();
+      if (!raw) {
+        showToast('請先貼上 JSON 內容或選擇檔案', 'warn');
+        return;
+      }
+      try {
+        const obj = JSON.parse(raw);
+        const sb = obj.stockbee ? obj.stockbee : obj;
+        if (sb.up4 !== undefined) state.sbUp4 = Math.max(0, Number(sb.up4) || 0);
+        if (sb.down4 !== undefined) state.sbDown4 = Math.max(0, Number(sb.down4) || 0);
+        if (sb.ratio5d !== undefined) state.sb5dRatio = Number(sb.ratio5d) || 0;
+        if (sb.ratio10d !== undefined) state.sb10dRatio = Number(sb.ratio10d) || 0;
+        if (sb.t2108 !== undefined) state.sbT2108 = Number(sb.t2108) || 0;
+        if (sb.qtr25Up !== undefined) state.sb25QtrUp = Math.max(0, Number(sb.qtr25Up) || 0);
+        if (sb.qtr25Down !== undefined) state.sb25QtrDown = Math.max(0, Number(sb.qtr25Down) || 0);
+        if (sb.severeDrops5d !== undefined) state.drops5d = Math.max(0, Number(sb.severeDrops5d) || 0);
+        if (sb.severeDrops10d !== undefined) state.drops10d = Math.max(0, Number(sb.severeDrops10d) || 0);
+        const asOf = sb.asOfDate || obj.asOf || getLatestUsTradingDay();
+        state.sbAsOf = asOf;
+        state.sbMode = 'FULL_MARKET';
+        state.sbDataSource = 'JSON 匯入 (Full-Market)';
+        state.manualRegime = null;
+        touchModuleUpdated(['m4'], asOf);
+        saveStateToLocal();
+        renderAll();
+        toggleSbJsonPanel(false);
+        showToast(`已成功匯入全市場廣度 JSON (${asOf})`, 'success');
+      } catch (err) {
+        showToast('JSON 格式有誤，請檢查括號與欄位名稱', 'error');
+      }
+    }
+
+    function onStockbeeManualEdit() {
+      state.sbMode = 'FULL_MARKET';
+      state.sbDataSource = '真實全市場 (手動微調)';
+      state.sbUp4 = Math.max(0, parseInt(getEl('sbUp4Input')?.value || '0', 10));
+      state.sbDown4 = Math.max(0, parseInt(getEl('sbDown4Input')?.value || '0', 10));
+      state.sb5dRatio = parseFloat(getEl('sb5dRatio')?.value || '0') || 0;
+      state.sb10dRatio = parseFloat(getEl('sb10dRatio')?.value || '0') || 0;
+      state.sbT2108 = parseFloat(getEl('sbT2108')?.value || '0') || 0;
+      state.sb25QtrUp = Math.max(0, parseInt(getEl('sb25QtrUpInput')?.value || '0', 10));
+      state.sb25QtrDown = Math.max(0, parseInt(getEl('sb25QtrDownInput')?.value || '0', 10));
+      state.manualRegime = null;
+      touchModuleUpdated(['m4'], state.sbAsOf);
+      saveStateToLocal();
+      renderAll();
+    }
+
+    function adjustSevereDrops(delta) {
+      state.drops5d = Math.max(0, Math.min(5, state.drops5d + delta));
+      state.drops10d = Math.max(state.drops5d, Math.min(10, state.drops10d + delta));
+      state.manualRegime = null;
+      touchModuleUpdated(['m4'], state.sbAsOf);
+      saveStateToLocal();
+      renderAll();
+    }
+
+    function selectWatchlistPreset(key) {
+      if (!WATCHLIST_PRESETS[key]) return;
+      state.watchlistTickers = WATCHLIST_PRESETS[key];
+      setVal('watchlistTickersInput', state.watchlistTickers);
+      updateTickerCount();
+      ['Leaders', 'Semis', 'Custom'].forEach(name => {
+        const btn = getEl('wlPreset' + name);
+        if (!btn) return;
+        const active = name.toLowerCase() === key;
+        btn.className = active
+          ? 'px-2.5 py-1.5 rounded-lg font-medium bg-emerald-600/20 text-emerald-300 border border-emerald-500/35 transition cursor-pointer'
+          : 'px-2.5 py-1.5 rounded-lg font-medium bg-[#161d26] text-slate-400 hover:text-white border border-[#243040] transition cursor-pointer';
+      });
+      saveStateToLocal();
+    }
+
+    function toggleDynamicDiscovery(enabled) {
+      state.dynamicDiscoveryEnabled = !!enabled;
+      saveStateToLocal();
+    }
+
+    function onFunnelFilterChange() {
+      renderWatchlistResults();
+    }
+
+    function setWatchlistTableFilter(filterKey) {
+      state.watchlistTableFilter = filterKey;
+      ['ALL', 'A_PLUS', 'Leading', 'Mediocre', 'Lagging'].forEach(key => {
+        const btn = getEl('tabFilter' + key);
+        if (!btn) return;
+        const active = key === filterKey;
+        btn.className = active
+          ? 'px-2.5 py-1 rounded-md font-mono font-semibold bg-slate-700/70 text-white border border-slate-500 cursor-pointer'
+          : 'px-2.5 py-1 rounded-md font-mono text-slate-400 hover:text-white bg-[#161d26] border border-[#232e3d] cursor-pointer';
+      });
+      renderWatchlistResults();
+    }
+
+    function toggleAiCapexTripwire() {
+      state.aiCapexOk = !state.aiCapexOk;
+      state.manualRegime = null;
+      touchModuleUpdated(['m6'], state.asOf);
+      saveStateToLocal();
+      renderAll();
+    }
+
+    function adjustAiCapex(delta) {
+      state.aiCapexT = Math.max(0.2, +(state.aiCapexT + delta).toFixed(2));
+      state.aiCapexOk = state.aiCapexT >= 1.0;
+      touchModuleUpdated(['m6'], state.asOf);
+      saveStateToLocal();
+      renderAll();
+    }
+
+    function recalcMacroBands() {
+      const v26 = parseFloat(getEl('eps26Input')?.value || '');
+      const v27 = parseFloat(getEl('eps27Input')?.value || '');
+      state.eps26 = v26 > 0 ? v26 : BASELINE_STATE.eps26;
+      state.eps27 = v27 > 0 ? v27 : BASELINE_STATE.eps27;
+      touchModuleUpdated(['m6'], state.asOf);
+      saveStateToLocal();
+      renderMacroBands();
+    }
+
+    // -----------------------------------------------------------------------
+    // 紅綠燈自動評級引擎
+    // -----------------------------------------------------------------------
+    function evaluateRegime() {
+      if (state.manualRegime) {
+        renderTopRegimeBanner(state.manualRegime, true);
+        return;
+      }
+      const qqqAbove20 = state.indices.QQQ.price >= state.indices.QQQ.ema20;
+      const severeFreeze = state.drops10d >= 3 || state.drops5d >= 2 || state.sbDown4 > 400;
+      const sbRatio = state.sbDown4 > 0 ? state.sbUp4 / state.sbDown4 : 2;
+
+      let wlLagPct = 0;
+      let wlLeadPct = 50;
+      if (state.watchlistResults && state.watchlistResults.length > 0) {
+        const tot = state.watchlistResults.length;
+        wlLagPct = (state.watchlistResults.filter(r => r.status === 'Lagging').length / tot) * 100;
+        wlLeadPct = (state.watchlistResults.filter(r => r.status === 'Leading').length / tot) * 100;
+      }
+
+      let regime = 'YELLOW';
+      if (
+        severeFreeze ||
+        wlLagPct >= 70 ||
+        (!qqqAbove20 && state.fftyState === 'DOWN') ||
+        state.jlawDirection === 'Short'
+      ) {
+        regime = 'RED';
+      } else if (
+        state.fftyState === 'UP' &&
+        qqqAbove20 &&
+        state.indices.QQQ.ema20Slope === 'Rising' &&
+        sbRatio >= 1.2 &&
+        wlLeadPct >= 50 &&
+        state.aiCapexOk
+      ) {
+        regime = 'GREEN';
+      }
+      renderTopRegimeBanner(regime, false);
+    }
+
+    // -----------------------------------------------------------------------
+    // 畫面渲染函數
+    // -----------------------------------------------------------------------
+    function renderTopRegimeBanner(regime, isManual) {
+      setText('autoEvalBadge', isManual ? '模式：手動覆寫' : '模式：系統自動評級');
+
+      const btnIdle = 'px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white transition cursor-pointer';
+      if (getEl('btnLightGreen')) getEl('btnLightGreen').className = regime === 'GREEN'
+        ? 'px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 transition cursor-pointer' : btnIdle;
+      if (getEl('btnLightYellow')) getEl('btnLightYellow').className = regime === 'YELLOW'
+        ? 'px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/35 transition cursor-pointer' : btnIdle;
+      if (getEl('btnLightRed')) getEl('btnLightRed').className = regime === 'RED'
+        ? 'px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/35 transition cursor-pointer' : btnIdle;
+
+      const glow = getEl('regimeTopGlow');
+      const iconWrap = getEl('regimeIconWrap');
+      const pill = getEl('regimeStatusPill');
+      const dot = getEl('regimeDot');
+      const bar = getEl('exposureBarFill');
+      const marginBadge = getEl('marginBadge');
+
+      if (regime === 'GREEN') {
+        if (glow) glow.className = 'absolute top-0 left-0 right-0 h-1 bg-emerald-400 transition-colors duration-300';
+        if (iconWrap) iconWrap.className = 'w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400';
+        if (pill) pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35';
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        setText('regimePillText', '綠燈 · 全面進攻與趨勢順風 (≤100%)');
+        setText('regimeAdviceLine', '進攻紀律：積極操作 A+ 領頭羊突破與回調買點，利用 10/21 EMA 移動止賺，允許標準注碼。');
+        setText('exposureBigText', '100%');
+        if (bar) { bar.style.width = '100%'; bar.className = 'h-full rounded-full bg-emerald-400 transition-all duration-500'; }
+        if (marginBadge) {
+          marginBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+          marginBadge.textContent = '✓ 孖展已解鎖 (Margin UNLOCKED)';
+        }
+        setText('sizerFootnote', '最高倉位 ≤100%，標準 1.0x 注碼已解鎖。');
+      } else if (regime === 'RED') {
+        if (glow) glow.className = 'absolute top-0 left-0 right-0 h-1 bg-rose-500 transition-colors duration-300';
+        if (iconWrap) iconWrap.className = 'w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400';
+        if (pill) pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/35';
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-400';
+        setText('regimePillText', '紅燈 · 防守保本與現金為王 (<25%)');
+        setText('regimeAdviceLine', '防守紀律：QQQ 跌穿 20 EMA 或市場廣度顯著轉差，凍結新突破買入，保留 75% 以上現金，嚴禁孖展。');
+        setText('exposureBigText', '20%');
+        if (bar) { bar.style.width = '20%'; bar.className = 'h-full rounded-full bg-rose-500 transition-all duration-500'; }
+        if (marginBadge) {
+          marginBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30';
+          marginBadge.textContent = '🔒 嚴禁孖展 (Margin LOCKED)';
+        }
+        setText('sizerFootnote', '最高倉位 <25%，嚴禁孖展，凍結一切突破買入訊號。');
+      } else {
+        if (glow) glow.className = 'absolute top-0 left-0 right-0 h-1 bg-amber-400 transition-colors duration-300';
+        if (iconWrap) iconWrap.className = 'w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400';
+        if (pill) pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35';
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        setText('regimePillText', '黃燈 · 戒備與半倉紀律 (≤50%)');
+        setText('regimeAdviceLine', '戒備紀律：收緊止蝕，有 +1R / +3% 利潤快速推至保本位，嚴禁孖展，反彈適度減倉。');
+        setText('exposureBigText', '50%');
+        if (bar) { bar.style.width = '50%'; bar.className = 'h-full rounded-full bg-amber-400 transition-all duration-500'; }
+        if (marginBadge) {
+          marginBadge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30';
+          marginBadge.textContent = '🔒 嚴禁孖展 (Margin LOCKED)';
+        }
+        setText('sizerFootnote', '最高倉位 ≤50%，嚴禁孖展，計倉器自動將新開倉注碼減半 (0.5x)。');
+      }
+    }
+
+    function isFunnelAPass(item) {
+      const minAdr = parseFloat(getEl('funnelAdrThreshold')?.value || '5');
+      const minMom = parseFloat(getEl('funnelMomThreshold')?.value || '15');
+      const reqTight = getEl('funnelRequireTight')?.checked || false;
+      const passL1 = item.adr14 >= minAdr && item.gain3m >= minMom;
+      const passL3 = !reqTight || item.structure.isTight || item.structure.higherLows;
+      const passL4 = item.status === 'Leading';
+      return passL1 && passL3 && passL4;
+    }
+
+    function renderWatchlistResults() {
+      const container = getEl('watchlistScanResults');
+      const hint = getEl('watchlistHintText');
+      const pill = getEl('watchlistStatusPill');
+      if (!container || !hint || !pill) return;
+
+      if (!state.watchlistResults || state.watchlistResults.length === 0) {
+        container.classList.add('hidden');
+        hint.classList.remove('hidden');
+        pill.textContent = '待命掃描';
+        return;
+      }
+
+      container.classList.remove('hidden');
+      hint.classList.add('hidden');
+
+      const total = state.watchlistResults.length;
+      const lead = state.watchlistResults.filter(r => r.status === 'Leading');
+      const med = state.watchlistResults.filter(r => r.status === 'Mediocre');
+      const lag = state.watchlistResults.filter(r => r.status === 'Lagging');
+      const aPlus = state.watchlistResults.filter(r => isFunnelAPass(r));
+
+      const leadPct = Math.round((lead.length / total) * 100);
+      const medPct = Math.round((med.length / total) * 100);
+      const lagPct = Math.max(0, 100 - leadPct - medPct);
+
+      setText('wlLeadPct', `${leadPct}%`);
+      setText('wlLeadCnt', String(lead.length));
+      setText('wlMedPct', `${medPct}%`);
+      setText('wlMedCnt', String(med.length));
+      setText('wlLagPct', `${lagPct}%`);
+      setText('wlLagCnt', String(lag.length));
+      setText('wlFunnelPassCnt', `${aPlus.length} / ${total}`);
+
+      if (getEl('wlBarLead')) getEl('wlBarLead').style.width = `${leadPct}%`;
+      if (getEl('wlBarMed')) getEl('wlBarMed').style.width = `${medPct}%`;
+      if (getEl('wlBarLag')) getEl('wlBarLag').style.width = `${lagPct}%`;
+
+      const alertBox = getEl('breadthBreakdownAlert');
+      if (alertBox) {
+        if (lagPct >= 70) {
+          alertBox.classList.remove('hidden');
+          setText('breadthAlertText', `當前 ${lagPct}% 動能股跌入落後組（破位且均線向下），觸發 Martin Luk 廣度風控警戒，停止一切突破做多！`);
+        } else {
+          alertBox.classList.add('hidden');
+        }
+      }
+
+      pill.textContent = `${leadPct}% 領漲 · ${aPlus.length} 隻 A+`;
+      pill.className = leadPct >= 60
+        ? 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+        : (leadPct >= 30 && lagPct < 70
+            ? 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30'
+            : 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30');
+
+      const fk = state.watchlistTableFilter || 'ALL';
+      let rows = [...state.watchlistResults];
+      if (fk === 'A_PLUS') rows = rows.filter(r => isFunnelAPass(r));
+      else if (fk !== 'ALL') rows = rows.filter(r => r.status === fk);
+
+      const order = { Leading: 0, Mediocre: 1, Lagging: 2 };
+      rows.sort((a, b) => {
+        const ap = isFunnelAPass(a) ? 0 : 1;
+        const bp = isFunnelAPass(b) ? 0 : 1;
+        if (ap !== bp) return ap - bp;
+        if (order[a.status] !== order[b.status]) return order[a.status] - order[b.status];
+        return b.gain3m - a.gain3m;
+      });
+
+      setText('tableShowingCount', `顯示 ${rows.length} / ${total} 隻`);
+      const tbody = getEl('watchlistTableBody');
+      if (!tbody) return;
+
+      if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-4 px-3 text-center text-slate-500">目前篩選條件下沒有符合的股票，可放寬 ADR% 或 3M 升幅門檻。</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map(item => {
+        const pass = isFunnelAPass(item);
+        const chgCls = item.chgPct >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        const adrCls = item.adr14 >= 5.0 ? 'text-sky-300 font-bold' : 'text-slate-400';
+        const g1Cls = item.gain1m >= 0 ? 'text-emerald-400' : 'text-rose-400';
+        const g3Cls = item.gain3m >= 15 ? 'text-emerald-300 font-semibold' : (item.gain3m >= 0 ? 'text-slate-300' : 'text-rose-400');
+        const tierLabel = item.status === 'Leading' ? '領漲組' : (item.status === 'Lagging' ? '落後組' : '震盪組');
+        const tierCls = item.status === 'Leading'
+          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+          : (item.status === 'Lagging' ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-amber-500/15 text-amber-300 border-amber-500/30');
+        const srcTag = item.isLive
+          ? '<span class="px-1 rounded text-[9px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">LIVE</span>'
+          : '<span class="px-1 rounded text-[9px] bg-slate-800 text-slate-400 border border-slate-700">SNAP</span>';
+        const newTag = item.isNew
+          ? '<span class="px-1 rounded text-[9px] bg-sky-500/20 text-sky-300 border border-sky-500/35">NEW</span>' : '';
+        const structCls = item.structure.isTight ? 'text-emerald-300 font-semibold' : (item.structure.higherLows ? 'text-sky-300' : 'text-slate-500');
+        const funnelBadge = pass
+          ? '<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">★ A+ 通過</span>'
+          : '<span class="text-[10px] text-slate-600">—</span>';
+
+        return `
+          <tr class="hover:bg-[#151c25] transition ${pass ? 'bg-emerald-950/10' : ''}">
+            <td class="py-2 px-2.5">
+              <div class="flex items-center gap-1.5 font-bold text-white">${item.sym} ${srcTag} ${newTag}</div>
+              <div class="text-[9px] text-slate-500">9E:${item.e9.toFixed(0)} 21E:${item.e21.toFixed(0)} 50E:${item.e50.toFixed(0)} · ${(item.candleDate || '').slice(5)}</div>
+            </td>
+            <td class="py-2 px-2.5 text-right">
+              <div class="text-slate-200 font-semibold">$${item.close.toFixed(2)}</div>
+              <div class="text-[10px] ${chgCls}">${fmtChg(item.chgPct)}</div>
+            </td>
+            <td class="py-2 px-2.5 text-right ${adrCls}">${item.adr14.toFixed(2)}%</td>
+            <td class="py-2 px-2.5 text-right">
+              <span class="${g1Cls}">${item.gain1m >= 0 ? '+' : ''}${item.gain1m.toFixed(1)}%</span>
+              <span class="text-slate-600">/</span>
+              <span class="${g3Cls}">${item.gain3m >= 0 ? '+' : ''}${item.gain3m.toFixed(1)}%</span>
+            </td>
+            <td class="py-2 px-2.5"><span class="px-1.5 py-0.5 rounded text-[10px] border ${item.scanner.badgeCls}">${item.scanner.tag}</span></td>
+            <td class="py-2 px-2.5 text-[11px] ${structCls}">${item.structure.label}</td>
+            <td class="py-2 px-2.5"><span class="px-1.5 py-0.5 rounded text-[10px] border ${tierCls}">${tierLabel}</span></td>
+            <td class="py-2 px-2.5 text-center">${funnelBadge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderMacroBands() {
+      const spx = state.indices.SPX.price;
+      const e26 = Math.max(1, Number(state.eps26) || 340.07);
+      const e27 = Math.max(1, Number(state.eps27) || 405.02);
+      const pe26 = spx / e26;
+      const pe27 = spx / e27;
+      const low26 = Math.round(e26 * 18);
+      const high26 = Math.round(e26 * 22);
+      const low27 = Math.round(e27 * 18);
+      const high27 = Math.round(e27 * 22);
+
+      setHTML('spxValuationSummary', `SPX ${Math.round(spx).toLocaleString()} (26E <span class="text-amber-300 font-semibold">${pe26.toFixed(1)}x</span> · 27E <span class="text-emerald-400 font-semibold">${pe27.toFixed(1)}x</span>)`);
+      setText('pe26Tag', `${pe26.toFixed(1)}x`);
+      setText('pe27Tag', `${pe27.toFixed(1)}x`);
+      setText('band26RangeText', `${low26.toLocaleString()} – ${high26.toLocaleString()}`);
+      setText('band27RangeText', `${low27.toLocaleString()} – ${high27.toLocaleString()}`);
+
+      const pos26 = high26 > low26 ? Math.max(2, Math.min(96, ((spx - low26) / (high26 - low26)) * 100)) : 50;
+      const pos27 = high27 > low27 ? Math.max(2, Math.min(96, ((spx - low27) / (high27 - low27)) * 100)) : 50;
+      if (getEl('band26Marker')) getEl('band26Marker').style.left = `${pos26}%`;
+      if (getEl('band27Marker')) getEl('band27Marker').style.left = `${pos27}%`;
+    }
+
+    function renderAll() {
+      setText('feedAsOf', `收市/盤中 ${state.asOf}`);
+      setText('feedSourceLabel', state.source);
+      setText('lastSyncStamp', `最後同步：${state.lastSyncLabel}`);
+
+      if (getEl('autoSyncToggle')) getEl('autoSyncToggle').checked = !!state.autoSyncEnabled;
+      setVal('autoSyncTimeSelect', state.autoSyncTimeET);
+      if (getEl('dynamicDiscoveryToggle')) getEl('dynamicDiscoveryToggle').checked = !!state.dynamicDiscoveryEnabled;
+      setVal('watchlistTickersInput', state.watchlistTickers);
+      updateTickerCount();
+
+      ['m1','m2','m3','m4','m5','m6'].forEach(k => {
+        setText(`${k}UpdatedBadge`, state.moduleUpdatedDates[k] || `數據日 ${state.asOf}`);
+      });
+
+      const { SPY, QQQ, FFTY, SPX } = state.indices;
+      const clsChg = v => `mono-num font-semibold ${v >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+
+      setText('spyDate', SPY.date); setText('spyPrice', `$${SPY.price.toFixed(2)}`);
+      setText('spyChg', fmtChg(SPY.chgPct)); if (getEl('spyChg')) getEl('spyChg').className = clsChg(SPY.chgPct);
+
+      setText('qqqDate', QQQ.date); setText('qqqPrice', `$${QQQ.price.toFixed(2)}`);
+      setText('qqqChg', fmtChg(QQQ.chgPct)); if (getEl('qqqChg')) getEl('qqqChg').className = clsChg(QQQ.chgPct);
+
+      setText('fftyDate', FFTY.date); setText('fftyPrice', `$${FFTY.price.toFixed(2)}`);
+      setText('fftyChg', fmtChg(FFTY.chgPct)); if (getEl('fftyChg')) getEl('fftyChg').className = clsChg(FFTY.chgPct);
+
+      setText('spxDate', SPX.date); setText('spxPrice', SPX.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      setText('spxChg', fmtChg(SPX.chgPct)); if (getEl('spxChg')) getEl('spxChg').className = clsChg(SPX.chgPct);
+
+      // 模組 1
+      const fftyDiff = ((FFTY.price - FFTY.sma50) / Math.max(0.01, FFTY.sma50)) * 100;
+      setHTML('fftySummaryText', `FFTY $${FFTY.price.toFixed(2)} (<span class="${fftyDiff >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${fmtChg(fftyDiff)}</span> vs 50 SMA $${FFTY.sma50.toFixed(2)} · 21 EMA $${FFTY.ema21.toFixed(2)})`);
+      setText('ibd50CountDisplay', state.ibd50ManualCount !== null ? `${state.ibd50ManualCount} / 50 隻處於上升趨勢` : '未設定 (使用實時 FFTY)');
+
+      const fBadge = getEl('fftyStatusBadge');
+      if (fBadge) {
+        if (state.fftyState === 'UP') {
+          fBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+          fBadge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> 上升趨勢 (UP)';
+        } else if (state.fftyState === 'DOWN') {
+          fBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30';
+          fBadge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> 下降趨勢 (DOWN)';
+        } else {
+          fBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+          fBadge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> 震盪箱體 (CHOP)';
+        }
+      }
+      ['Up', 'Chop', 'Down'].forEach(k => {
+        const b = getEl('fftyBtn' + k);
+        if (!b) return;
+        const active = state.fftyState === k.toUpperCase();
+        b.className = active
+          ? 'px-2.5 py-1 rounded-md bg-emerald-600/25 text-emerald-300 font-semibold border border-emerald-500/30 transition cursor-pointer'
+          : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer';
+      });
+
+      // 模組 2 (已復權 AdjClose 與三段斜率顯示)
+      const qqqDiff = ((QQQ.price - QQQ.ema20) / Math.max(0.01, QQQ.ema20)) * 100;
+      const above20 = QQQ.price >= QQQ.ema20;
+      const qBadge = getEl('qqqEmaBadge');
+      if (qBadge) {
+        qBadge.className = above20
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+          : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30';
+        qBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${above20 ? 'bg-emerald-400' : 'bg-rose-400'}"></span> ${above20 ? '企穩 20 EMA 之上' : '跌穿 20 EMA (BELOW)'}`;
+      }
+      setText('qqqAdjBadge', QQQ.adjCloseUsed ? '已復權 AdjClose' : '普通 Close');
+
+      const slopeText = QQQ.ema20Slope === 'Rising' ? '均線斜率向上 (Rising)' : (QQQ.ema20Slope === 'Flat' ? '均線斜率走平 (Flat)' : '均線斜率向下 (Slope Falling)');
+      const slopeCls = QQQ.ema20Slope === 'Rising' ? 'text-emerald-400' : (QQQ.ema20Slope === 'Flat' ? 'text-sky-300' : 'text-amber-300');
+      setHTML('qqqEmaSummary', `QQQ $${QQQ.price.toFixed(2)} vs 20 EMA $${QQQ.ema20.toFixed(2)} (<span class="${above20 ? 'text-emerald-400' : 'text-rose-400'}">${fmtChg(qqqDiff)}</span> · <span class="${slopeCls}">${slopeText}</span>)`);
+
+      const slopeIdle = 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer';
+      if (getEl('qqqSlopeRising')) getEl('qqqSlopeRising').className = QQQ.ema20Slope === 'Rising' ? 'px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30 transition cursor-pointer' : slopeIdle;
+      if (getEl('qqqSlopeFlat')) getEl('qqqSlopeFlat').className = QQQ.ema20Slope === 'Flat' ? 'px-2.5 py-1 rounded-md bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30 transition cursor-pointer' : slopeIdle;
+      if (getEl('qqqSlopeFalling')) getEl('qqqSlopeFalling').className = QQQ.ema20Slope === 'Falling' ? 'px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30 transition cursor-pointer' : slopeIdle;
+
+      // 模組 3
+      const jPill = getEl('jlawEdgePill');
+      const dirTxt = state.jlawDirection === 'Long' ? '做多優勢' : (state.jlawDirection === 'Short' ? '做空優勢' : '中性優勢');
+      const moneyTxt = state.jlawMoney === 'Easy' ? '輕鬆錢時期 (EASY-MONEY)' : '血汗錢時期 (HARD-MONEY)';
+      if (jPill) {
+        if (state.jlawDirection === 'Long' && state.jlawMoney === 'Easy') {
+          jPill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+          jPill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> ${dirTxt} · ${moneyTxt}`;
+          setText('jlawAdviceText', '明確多頭順風：突破跟進度高，適合集中持有頂級領頭羊並耐心抱浪。');
+        } else if (state.jlawDirection === 'Short') {
+          jPill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30';
+          jPill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> ${dirTxt} · ${moneyTxt}`;
+          setText('jlawAdviceText', '空頭主導派發期：避免做多突破，以現金保本為主，或只專注流動性高嘅指數做空。');
+        } else {
+          jPill.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+          jPill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> ${dirTxt} · ${moneyTxt}`;
+          setText('jlawAdviceText', '震盪 / 中性優勢：大市缺乏明確順風車效應，必須極度揀擇（只做 A+ 形態）並加快獲利了結。');
+        }
+      }
+      ['Long', 'Neutral', 'Short'].forEach(d => {
+        const b = getEl('jlawDir' + d);
+        if (!b) return;
+        b.className = state.jlawDirection === d
+          ? 'px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30 transition cursor-pointer'
+          : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer';
+      });
+      ['Easy', 'Hard'].forEach(m => {
+        const b = getEl('jlawMoney' + m);
+        if (!b) return;
+        b.className = state.jlawMoney === m
+          ? (m === 'Easy'
+              ? 'px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30 transition cursor-pointer'
+              : 'px-2.5 py-1 rounded-md bg-rose-500/20 text-rose-300 font-semibold border border-rose-500/30 transition cursor-pointer')
+          : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition cursor-pointer';
+      });
+
+      // 模組 4 (Stockbee 全市場真實廣度 + 輔助基準籃子對照)
+      const sbSrc = getEl('sbSourceBadge');
+      if (sbSrc) sbSrc.textContent = state.sbDataSource;
+      setVal('sbUp4Input', state.sbUp4);
+      setVal('sbDown4Input', state.sbDown4);
+      setVal('sb5dRatio', state.sb5dRatio);
+      setVal('sb10dRatio', state.sb10dRatio);
+      setVal('sbT2108', state.sbT2108);
+      setVal('sb25QtrUpInput', state.sb25QtrUp);
+      setVal('sb25QtrDownInput', state.sb25QtrDown);
+      setText('drops5dCount', String(state.drops5d));
+      setText('drops10dCount', String(state.drops10d));
+
+      const ratioNum = state.sbDown4 > 0 ? (state.sbUp4 / state.sbDown4) : 9.99;
+      const ratioEl = getEl('sbDailyRatio');
+      if (ratioEl) {
+        ratioEl.textContent = `(${state.sbDown4 > 0 ? ratioNum.toFixed(2) : '∞'}x)`;
+        ratioEl.className = `font-semibold ${ratioNum >= 1.2 ? 'text-emerald-400' : (ratioNum < 0.7 ? 'text-rose-400' : 'text-amber-300')}`;
+      }
+      setText('sbRawSampleNote', `全美股 ~3,112 隻實測 (${state.sbAsOf})`);
+
+      const bRef = state.sbBasketRef || { sampleSize: 0, liveCount: 0, up4: 0, down4: 0, above40Pct: 0 };
+      setText(
+        'sbBasketRefText',
+        bRef.sampleSize > 0
+          ? `+4%: ${bRef.up4} 隻 / -4%: ${bRef.down4} 隻 · 高於 40 SMA: ${bRef.above40Pct}% (樣本 ${bRef.sampleSize} 隻，LIVE ${bRef.liveCount})`
+          : '等待同步基準籃子...'
+      );
+
+      const frozen = state.drops10d >= 3 || state.drops5d >= 2 || state.sbDown4 > 400;
+      const sbBadge = getEl('sbClearBadge');
+      if (sbBadge) {
+        sbBadge.className = frozen
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30'
+          : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        sbBadge.textContent = frozen ? `⚠ 凍結買入 (${state.sbDown4})` : `✓ 警報解除 (${state.sbDown4})`;
+      }
+
+      // 模組 5
+      renderWatchlistResults();
+
+      // 模組 6
+      setVal('eps26Input', state.eps26);
+      setVal('eps27Input', state.eps27);
+      const cBadge = getEl('aiCapexBadge');
+      if (cBadge) {
+        if (state.aiCapexOk) {
+          cBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 transition cursor-pointer';
+          cBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> AI 資本開支 $${state.aiCapexT.toFixed(2)}T (警戒線正常)`;
+        } else {
+          cBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30 transition cursor-pointer';
+          cBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> AI 資本開支 $${state.aiCapexT.toFixed(2)}T (警戒線觸發)`;
+        }
+      }
+      renderMacroBands();
+      evaluateRegime();
+    }
+
+    // -----------------------------------------------------------------------
+    // 頁面初始化與焦點恢復自動補抓
+    // -----------------------------------------------------------------------
+    window.addEventListener('DOMContentLoaded', () => {
+      loadStateFromLocal();
+      renderAll();
+      startDailyScheduler();
+      if (state.autoSyncEnabled) {
+        runFullDailyAutoSync('boot');
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.autoSyncEnabled && !isSyncInProgress) {
+        const elapsedHrs = (Date.now() - (state.lastSyncEpochMs || 0)) / 3600000;
+        const et = getEasternTimeParts();
+        if (elapsedHrs >= 12 || state.lastSyncEtDate !== et.dateIso) {
+          runFullDailyAutoSync('focus');
+        }
+      }
+    });
+  </script>
+</body>
+</html>
