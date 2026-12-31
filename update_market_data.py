@@ -168,3 +168,91 @@ def analyze_watchlist(bulk_df):
         daily_range_pct = ((high / low) - 1.0) * 100.0
         adr14 = float(daily_range_pct.tail(14).mean())
         ret_1m = (last_c / float(close.iloc[-22]) - 1.0) * 100.0
+        ret_3m = (last_c / float(close.iloc[-64]) - 1.0) * 100.0
+
+        # Layer 2: 三大掃描器標籤
+        scanners = []
+        avg_vol20 = float(vol.tail(20).mean())
+        if float(df["Open"].iloc[-1]) > prev_c * 1.02 and float(vol.iloc[-1]) > avg_vol20 * 1.3:
+            scanners.append("Gap-Up")
+        if ret_1m >= 15.0 or ret_3m >= 35.0:
+            scanners.append("Leader")
+        if float(daily_range_pct.tail(5).mean()) < adr14 * 0.75:
+            scanners.append("Potent")
+
+        # Layer 3: VCP / 內包日結構
+        is_inside = bool(high.iloc[-1] <= high.iloc[-2] and low.iloc[-1] >= low.iloc[-2])
+        is_vcp_tight = bool(float(daily_range_pct.tail(5).mean()) <= adr14 * 0.8)
+        if is_inside and is_vcp_tight:
+            structure = "Inside + VCP"
+        elif is_inside:
+            structure = "Inside Day"
+        elif is_vcp_tight:
+            structure = "VCP Tight"
+        else:
+            structure = "Normal"
+
+        # Layer 4: Leading / Mediocre / Lagging
+        e9, e21, e50 = float(ema9.iloc[-1]), float(ema21.iloc[-1]), float(ema50.iloc[-1])
+        if last_c > e50 and e9 > e21 > e50:
+            tier = "leading"
+        elif last_c < e50 and e9 < e21 < e50:
+            tier = "lagging"
+        else:
+            tier = "mediocre"
+
+        is_a_plus = bool(tier == "leading" and adr14 >= 5.0 and (ret_1m >= 10.0 or ret_3m >= 25.0))
+        counts[tier] += 1
+        if is_a_plus:
+            counts["aPlus"] += 1
+
+        rows.append({
+            "ticker": t,
+            "price": safe_float(last_c),
+            "changePct": safe_float(chg_pct),
+            "adr14": safe_float(adr14),
+            "ret1m": safe_float(ret_1m),
+            "ret3m": safe_float(ret_3m),
+            "ema9": safe_float(e9),
+            "ema21": safe_float(e21),
+            "ema50": safe_float(e50),
+            "tier": tier,
+            "scanners": scanners,
+            "structure": structure,
+            "isAPlus": is_a_plus,
+            "date": df.index[-1].strftime("%Y-%m-%d"),
+            "source": "LIVE",
+        })
+
+    rows.sort(key=lambda x: (x["isAPlus"], x["tier"] == "leading", x["ret1m"] or -999), reverse=True)
+    return {"summary": counts, "total": len(rows), "items": rows}
+
+
+def main():
+    all_tickers = sorted(set(INDEX_TICKERS + NEUTRAL_BREADTH_BASKET + WATCHLIST_TICKERS))
+    print(f"Downloading data for {len(all_tickers)} tickers...")
+    bulk_df = fetch_history(all_tickers)
+
+    indices, market_date = analyze_indices(bulk_df)
+    breadth = analyze_neutral_breadth(bulk_df)
+    watchlist = analyze_watchlist(bulk_df)
+
+    now_et = datetime.now(ET).strftime("%Y-%m-%d %H:%M ET")
+    payload = {
+        "updatedAtEt": now_et,
+        "updatedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "marketDate": market_date,
+        "source": "GitHub Actions · yfinance (AdjClose)",
+        "indices": indices,
+        "breadth": breadth,
+        "watchlist": watchlist,
+    }
+
+    with open("dashboard_data.json", "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+
+    print(f"Successfully generated dashboard_data.json for market date {market_date} at {now_et}")
+
+
+if __name__ == "__main__":
+    main()
