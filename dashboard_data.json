@@ -1,6 +1,6 @@
 {
-  "updatedAtEt": "2026-12-31 16:42 ET",
-  "updatedAtUtc": "2026-12-31T21:42:58.546405+00:00",
+  "updatedAtEt": "2027-01-01 16:41 ET",
+  "updatedAtUtc": "2027-01-01T21:41:11.651714+00:00",
   "marketDate": "2026-12-31",
   "source": "GitHub Actions · yfinance (AdjClose)",
   "indices": {
@@ -47,11 +47,11 @@
   },
   "breadth": {
     "mode": "neutral_basket",
-    "sampleSize": 29,
+    "sampleSize": 30,
     "up4": 0,
     "down4": 0,
     "ratio": 0.0,
-    "t2108": 37.9,
+    "t2108": 40.0,
     "qtrUp25": 1,
     "qtrDown25": 3
   },
@@ -224,7 +224,7 @@
         "ticker": "DUOL",
         "price": 173.78,
         "changePct": 1.58,
-        "adr14": 3.99,
+        "adr14": 4.0,
         "ret1m": 9.61,
         "ret3m": 18.56,
         "ema9": 170.91,
